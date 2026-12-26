@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B101D"/>
+      <stop offset="100%" stop-color="#07090F"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="55%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#8B5CF6" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="210" fill="url(#glow)"/>
+  <!-- Scaled to 76% centered for strict maskable safe zone -->
+  <g transform="translate(256, 252) scale(0.76)" fill="none" stroke="url(#accent)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M -98 -68 L 98 -68 C 128 -68 148 -46 158 -10 L 178 72 C 184 96 170 116 148 116 C 132 116 122 106 112 90 L 82 42 C 74 30 62 24 46 24 L -46 24 C -62 24 -74 30 -82 42 L -112 90 C -122 106 -132 116 -148 116 C -170 116 -184 96 -178 72 L -158 -10 C -148 -46 -128 -68 -98 -68 Z"/>
+    <path d="M -56 -68 L -46 -12 C -44 -2 -36 4 -26 4 L 26 4 C 36 4 44 -2 46 -12 L 56 -68" stroke-width="13"/>
+    <line x1="-112" y1="-16" x2="-76" y2="-16" stroke-width="15"/>
+    <line x1="-94" y1="-34" x2="-94" y2="2" stroke-width="15"/>
+    <circle cx="94" cy="-34" r="9" fill="#8B5CF6" stroke="none"/>
+    <circle cx="112" cy="-16" r="9" fill="#8B5CF6" stroke="none"/>
+    <circle cx="76" cy="-16" r="9" fill="#6366F1" stroke="none"/>
+    <circle cx="94" cy="2" r="9" fill="#3B82F6" stroke="none"/>
+    <circle cx="-48" cy="30" r="21" fill="#07090F" stroke="url(#accent)" stroke-width="14"/>
+    <circle cx="48" cy="30" r="21" fill="#07090F" stroke="url(#accent)" stroke-width="14"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+{
+  "name": "Abdullah Console",
+  "description": "Manage a 2-station PlayStation 5 gaming club with live timestamp timers, exact proportional PKR billing, daily closing (Galla), WhatsApp receipts, reports, and local backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

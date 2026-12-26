@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "QrCheckin": {
+      "title": "QR Check-In Session Ticket",
+      "description": "One-time temporary check-in ticket displayed as an in-app QR code on a PS5 station card so a customer can submit their name, phone, player mode, and package from their phone.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Cryptographically random one-time document token matching the document ID."
+        },
+        "stationId": {
+          "type": "string",
+          "enum": ["station-1", "station-2"],
+          "description": "Target PS5 station identifier."
+        },
+        "stationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Snapshot display name of the station."
+        },
+        "clubName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Snapshot display name of the gaming club."
+        },
+        "currencyPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Currency display prefix."
+        },
+        "single30": {
+          "type": "number",
+          "description": "Locked 1P 30-minute rate."
+        },
+        "single60": {
+          "type": "number",
+          "description": "Locked 1P 60-minute rate."
+        },
+        "double30": {
+          "type": "number",
+          "description": "Locked 2P 30-minute rate."
+        },
+        "double60": {
+          "type": "number",
+          "description": "Locked 2P 60-minute rate."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "submitted", "started", "cancelled"],
+          "description": "Lifecycle state of the one-time QR check-in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when QR ticket was generated."
+        },
+        "expiresAtMillis": {
+          "type": "number",
+          "description": "Client expiration timestamp (10 minutes from creation)."
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Customer name submitted from mobile scan."
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional Pakistani mobile number submitted from mobile scan."
+        },
+        "playerType": {
+          "type": "string",
+          "enum": ["1P", "2P"],
+          "description": "Selected player count."
+        },
+        "packageMinutes": {
+          "type": "number",
+          "enum": [30, 60],
+          "description": "Selected base package duration."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional customer notes."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when customer submitted the form."
+        }
+      },
+      "required": [
+        "token",
+        "stationId",
+        "stationName",
+        "clubName",
+        "currencyPrefix",
+        "single30",
+        "single60",
+        "double30",
+        "double60",
+        "status",
+        "createdAt",
+        "expiresAtMillis",
+        "customerName",
+        "customerPhone",
+        "playerType",
+        "packageMinutes",
+        "notes"
+      ]
+    }
+  },
+  "firestore": {
+    "/qrCheckins/{token}": {
+      "schema": {
+        "$ref": "#/entities/QrCheckin"
+      },
+      "description": "One-time QR check-in tickets for PS5 stations. Never listable; accessible only by exact unguessable token."
+    }
+  }
+}

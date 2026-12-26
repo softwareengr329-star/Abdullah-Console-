@@ -1,0 +1,159 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Primitive Helpers ----------
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 16
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRate(v) {
+      return (v is int || v is float) && v > 0 && v <= 100000;
+    }
+
+    function isValidQrCheckinFields(data) {
+      return data.token is string
+        && data.token.size() >= 16
+        && data.token.size() <= 128
+        && data.token.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.stationId in ['station-1', 'station-2']
+        && data.stationName is string
+        && data.stationName.size() >= 1
+        && data.stationName.size() <= 60
+        && data.clubName is string
+        && data.clubName.size() >= 1
+        && data.clubName.size() <= 80
+        && data.currencyPrefix is string
+        && data.currencyPrefix.size() >= 1
+        && data.currencyPrefix.size() <= 12
+        && isValidRate(data.single30)
+        && isValidRate(data.single60)
+        && isValidRate(data.double30)
+        && isValidRate(data.double60)
+        && data.status in ['open', 'submitted', 'started', 'cancelled']
+        && data.createdAt is timestamp
+        && (data.expiresAtMillis is int || data.expiresAtMillis is float)
+        && data.expiresAtMillis > 0
+        && data.customerName is string
+        && data.customerName.size() <= 80
+        && data.customerPhone is string
+        && data.customerPhone.size() <= 24
+        && data.playerType in ['1P', '2P']
+        && data.packageMinutes in [30, 60]
+        && data.notes is string
+        && data.notes.size() <= 200;
+    }
+
+    function isValidQrCheckinCreate(data) {
+      return data.keys().hasAll([
+          'token', 'stationId', 'stationName', 'clubName', 'currencyPrefix',
+          'single30', 'single60', 'double30', 'double60',
+          'status', 'createdAt', 'expiresAtMillis',
+          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes'
+        ])
+        && data.keys().hasOnly([
+          'token', 'stationId', 'stationName', 'clubName', 'currencyPrefix',
+          'single30', 'single60', 'double30', 'double60',
+          'status', 'createdAt', 'expiresAtMillis',
+          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes'
+        ])
+        && isValidQrCheckinFields(data);
+    }
+
+    function isValidQrCheckinUpdate(data) {
+      return data.keys().hasAll([
+          'token', 'stationId', 'stationName', 'clubName', 'currencyPrefix',
+          'single30', 'single60', 'double30', 'double60',
+          'status', 'createdAt', 'expiresAtMillis',
+          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes'
+        ])
+        && data.keys().hasOnly([
+          'token', 'stationId', 'stationName', 'clubName', 'currencyPrefix',
+          'single30', 'single60', 'double30', 'double60',
+          'status', 'createdAt', 'expiresAtMillis',
+          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes',
+          'submittedAt'
+        ])
+        && isValidQrCheckinFields(data)
+        && (!('submittedAt' in data) || data.submittedAt is timestamp);
+    }
+
+    // One-time QR Check-In tickets (never listable; unguessable token required)
+    match /qrCheckins/{token} {
+      allow list: if false;
+      allow get: if isValidId(token);
+
+      allow create: if isValidId(token)
+        && isValidQrCheckinCreate(incoming())
+        && incoming().token == token
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().customerName == ''
+        && incoming().customerPhone == ''
+        && incoming().notes == '';
+
+      allow update: if isValidId(token)
+        && isValidQrCheckinUpdate(incoming())
+        && incoming().token == existing().token
+        && incoming().stationId == existing().stationId
+        && incoming().stationName == existing().stationName
+        && incoming().clubName == existing().clubName
+        && incoming().currencyPrefix == existing().currencyPrefix
+        && incoming().single30 == existing().single30
+        && incoming().single60 == existing().single60
+        && incoming().double30 == existing().double30
+        && incoming().double60 == existing().double60
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAtMillis == existing().expiresAtMillis
+        && (
+          // Action 1: Customer submits self check-in form once
+          (
+            existing().status == 'open'
+            && incoming().status == 'submitted'
+            && incoming().customerName.size() >= 1
+            && 'submittedAt' in incoming()
+            && incoming().submittedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes', 'status', 'submittedAt'
+            ])
+          )
+          // Action 2: Counter marks submitted ticket as started (terminal)
+          || (
+            existing().status == 'submitted'
+            && incoming().status == 'started'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+          // Action 3: Counter cancels open/submitted ticket (terminal)
+          || (
+            (existing().status == 'open' || existing().status == 'submitted')
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Minimal connection check doc (read denied safely without throwing offline)
+    match /test/connection {
+      allow get: if false;
+      allow list, write: if false;
+    }
+  }
+}
