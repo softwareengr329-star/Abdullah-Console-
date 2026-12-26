@@ -115,14 +115,148 @@
         "packageMinutes",
         "notes"
       ]
+    },
+    "ClubLiveStatus": {
+      "title": "Club Live Station Status",
+      "description": "Public, zero-PII live snapshot of club name, rates, and current availability of PS5 01 and PS5 02 for the fixed booking QR page.",
+      "type": "object",
+      "properties": {
+        "clubName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "currencyPrefix": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "station1Name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "station2Name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "station1Status": {
+          "type": "string",
+          "enum": ["available", "running", "paused", "maintenance"]
+        },
+        "station2Status": {
+          "type": "string",
+          "enum": ["available", "running", "paused", "maintenance"]
+        },
+        "station1ExpectedEndMillis": { "type": "number" },
+        "station2ExpectedEndMillis": { "type": "number" },
+        "single30": { "type": "number" },
+        "single60": { "type": "number" },
+        "double30": { "type": "number" },
+        "double60": { "type": "number" },
+        "openHour": { "type": "number" },
+        "closeHour": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubName",
+        "currencyPrefix",
+        "station1Name",
+        "station2Name",
+        "station1Status",
+        "station2Status",
+        "station1ExpectedEndMillis",
+        "station2ExpectedEndMillis",
+        "single30",
+        "single60",
+        "double30",
+        "double60",
+        "openHour",
+        "closeHour",
+        "updatedAt"
+      ]
+    },
+    "BookingSlotLock": {
+      "title": "Booking 30-Min Slot Lock",
+      "description": "Public zero-PII 30-minute time slot lock used for atomic first-come, first-served PS5 booking and live availability display.",
+      "type": "object",
+      "properties": {
+        "slotKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^s[12]_[0-9]{8}_([01][0-9]|2[0-3])(00|30)$"
+        },
+        "stationId": { "type": "string", "enum": ["station-1", "station-2"] },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "startMinutes": { "type": "number" },
+        "status": { "type": "string", "enum": ["booked", "cancelled"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotKey", "stationId", "dateKey", "startMinutes", "status", "updatedAt"]
+    },
+    "BookingRecord": {
+      "title": "Customer PS5 Booking",
+      "description": "Booking and pre-booking record created from the fixed booking QR page with time slot, pricing snapshot, and customer contact details.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stationId": { "type": "string", "enum": ["station-1", "station-2"] },
+        "stationName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "clubName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "currencyPrefix": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "startMinutes": { "type": "number" },
+        "durationMinutes": { "type": "number", "enum": [30, 60, 90, 120] },
+        "endMinutes": { "type": "number" },
+        "playerType": { "type": "string", "enum": ["1P", "2P"] },
+        "estimatedPrice": { "type": "number" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 200 },
+        "slotKeys": { "type": "array" },
+        "status": { "type": "string", "enum": ["confirmed", "started", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "stationId",
+        "stationName",
+        "clubName",
+        "currencyPrefix",
+        "dateKey",
+        "startMinutes",
+        "durationMinutes",
+        "endMinutes",
+        "playerType",
+        "estimatedPrice",
+        "customerName",
+        "customerPhone",
+        "notes",
+        "slotKeys",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/qrCheckins/{token}": {
-      "schema": {
-        "$ref": "#/entities/QrCheckin"
-      },
+      "schema": { "$ref": "#/entities/QrCheckin" },
       "description": "One-time QR check-in tickets for PS5 stations. Never listable; accessible only by exact unguessable token."
+    },
+    "/clubMeta/{docId}": {
+      "schema": { "$ref": "#/entities/ClubLiveStatus" },
+      "description": "Single public liveStatus document containing zero-PII station availability and pricing."
+    },
+    "/bookingSlots/{slotKey}": {
+      "schema": { "$ref": "#/entities/BookingSlotLock" },
+      "description": "Zero-PII 30-minute time slot locks for atomic first-come, first-served booking."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/BookingRecord" },
+      "description": "Customer bookings and pre-bookings created via the fixed booking QR link."
     }
   }
 }

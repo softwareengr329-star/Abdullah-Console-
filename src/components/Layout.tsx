@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BarChart3,
   BookOpen,
+  CalendarCheck2,
   CheckCircle2,
   ClipboardList,
   Clock3,
@@ -30,6 +31,7 @@ interface NavEntry {
 
 const SIDEBAR_ITEMS: NavEntry[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'bookings', label: 'Bookings & Pre-Book', icon: CalendarCheck2 },
   { id: 'pending', label: 'Pending Payments', icon: Clock3 },
   { id: 'paid', label: 'Paid Bills', icon: CheckCircle2 },
   { id: 'sessions', label: 'All Sessions', icon: Gamepad2 },
@@ -45,7 +47,7 @@ const SIDEBAR_ITEMS: NavEntry[] = [
 ];
 
 const MOBILE_BOTTOM_TABS: Array<{ id: AppPage; label: string; icon: React.FC<{ className?: string }>; matches: AppPage[] }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, matches: ['dashboard'] },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, matches: ['dashboard', 'bookings'] },
   { id: 'sessions', label: 'Sessions', icon: Gamepad2, matches: ['sessions', 'pending', 'paid'] },
   { id: 'visit-log', label: 'Records', icon: FileText, matches: ['visit-log', 'customers', 'expenses', 'galla'] },
   { id: 'reports', label: 'Reports', icon: BarChart3, matches: ['reports'] },

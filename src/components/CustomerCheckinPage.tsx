@@ -13,6 +13,7 @@ interface CustomerCheckinPageProps {
 }
 
 export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token }) => {
+  const [lang, setLang] = useState<'roman' | 'en'>('roman');
   const [loading, setLoading] = useState(true);
   const [ticket, setTicket] = useState<QrCheckinDoc | null>(null);
   const [errorText, setErrorText] = useState('');
@@ -23,6 +24,7 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const isRoman = lang === 'roman';
 
   useEffect(() => {
     let active = true;
@@ -66,7 +68,7 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
     e.preventDefault();
     if (!ticket) return;
     if (!customerName.trim()) {
-      setErrorText('Apna naam zaroor likhein.');
+      setErrorText(isRoman ? 'Apna naam zaroor likhein.' : 'Please enter your name.');
       return;
     }
     setSubmitting(true);
@@ -81,7 +83,11 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
       });
       setSubmitted(true);
     } catch {
-      setErrorText('Submit nahi ho saka. Shayad yeh QR pehle hi use ho chuka hai.');
+      setErrorText(
+        isRoman
+          ? 'Submit nahi ho saka. Shayad yeh QR pehle hi use ho chuka hai.'
+          : 'Could not submit. This QR may already be used.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -90,6 +96,29 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
   return (
     <div className="min-h-screen bg-[#07090F] text-slate-100 flex flex-col items-center justify-center px-4 py-8 pt-safe pb-safe">
       <div className="w-full max-w-md">
+        <div className="flex justify-end mb-3">
+          <div className="inline-flex rounded-xl bg-[#0D111C] border border-white/10 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setLang('roman')}
+              className={`px-2.5 py-1.5 rounded-lg transition-colors ${
+                isRoman ? 'bg-blue-600 text-white' : 'text-slate-400'
+              }`}
+            >
+              Roman
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-2.5 py-1.5 rounded-lg transition-colors ${
+                !isRoman ? 'bg-blue-600 text-white' : 'text-slate-400'
+              }`}
+            >
+              ENG
+            </button>
+          </div>
+        </div>
+
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 flex items-center justify-center shadow-lg shadow-blue-950/50 mb-3">
             <Gamepad2 className="w-7 h-7 text-white" />
@@ -108,15 +137,24 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
           {loading ? (
             <div className="py-10 flex flex-col items-center gap-3 text-slate-400">
               <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
-              <p className="text-sm">Loading session options...</p>
+              <p className="text-sm">{isRoman ? 'Options load ho rahe hain...' : 'Loading session options...'}</p>
             </div>
           ) : submitted ? (
             <div className="py-8 text-center space-y-3">
               <CheckCircle2 className="w-14 h-14 text-emerald-500 mx-auto" />
               <h2 className="text-xl font-display font-bold text-white">Done!</h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Shukriya <strong>{customerName || ticket?.customerName}</strong>! Counter screen par aap ka{' '}
-                <strong>{ticket?.stationName}</strong> timer start ho raha hai.
+                {isRoman ? (
+                  <>
+                    Shukriya <strong>{customerName || ticket?.customerName}</strong>! Counter screen par aap ka{' '}
+                    <strong>{ticket?.stationName}</strong> timer start ho raha hai.
+                  </>
+                ) : (
+                  <>
+                    Thank you <strong>{customerName || ticket?.customerName}</strong>! Your{' '}
+                    <strong>{ticket?.stationName}</strong> timer is starting on the counter screen.
+                  </>
+                )}
               </p>
               {ticket && (
                 <p className="text-xs font-mono text-blue-300 pt-2">
@@ -128,13 +166,13 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
           ) : !ticket ? (
             <div className="py-8 text-center space-y-3">
               <AlertCircle className="w-12 h-12 text-amber-500 mx-auto" />
-              <p className="text-sm text-slate-300">{errorText || 'Invalid QR code.'}</p>
+              <p className="text-sm text-slate-300">{errorText || (isRoman ? 'Ghalat QR code.' : 'Invalid QR code.')}</p>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Aap ka Naam <span className="text-red-400">*</span>
+                  {isRoman ? 'Aap ka Naam' : 'Your Name'} <span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
@@ -144,14 +182,14 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
                     setCustomerName(e.target.value);
                     setErrorText('');
                   }}
-                  placeholder="e.g. Ali Raza"
+                  placeholder={isRoman ? 'Maslan: Ali Raza' : 'e.g. Ali Raza'}
                   className="w-full min-h-[48px] rounded-xl bg-[#07090F] border border-white/10 px-4 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/60"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Phone Number (WhatsApp)
+                  {isRoman ? 'Phone Number (WhatsApp)' : 'Phone Number (WhatsApp)'}
                 </label>
                 <input
                   type="tel"
@@ -164,7 +202,7 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Players Select Karein
+                  {isRoman ? 'Players Select Karein' : 'Select Players'}
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(['1P', '2P'] as PlayerType[]).map((pt) => (
@@ -186,7 +224,7 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Timing & Price
+                  {isRoman ? 'Timing aur Price' : 'Timing & Price'}
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   {([30, 60] as PackageMinutes[]).map((pm) => {
@@ -215,13 +253,13 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Notes (Optional)
+                  {isRoman ? 'Notes (Optional)' : 'Notes (Optional)'}
                 </label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Game ka naam (e.g. FC 25)"
+                  placeholder={isRoman ? 'Game ka naam (Maslan: FC 25)' : 'Game name (e.g. FC 25)'}
                   className="w-full min-h-[44px] rounded-xl bg-[#07090F] border border-white/10 px-4 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/60"
                 />
               </div>
@@ -235,7 +273,9 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
                 disabled={submitting}
                 className="w-full min-h-[52px] rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 disabled:opacity-50 text-white text-sm font-bold transition-all mt-2"
               >
-                {submitting ? 'Starting...' : `Done — Start (${formatCurrency(getPrice(playerType, packageMinutes, ticket), ticket.currencyPrefix)})`}
+                {submitting
+                  ? isRoman ? 'Start ho raha hai...' : 'Starting...'
+                  : `${isRoman ? 'Done — Start Karein' : 'Done — Start'} (${formatCurrency(getPrice(playerType, packageMinutes, ticket), ticket.currencyPrefix)})`}
               </button>
             </form>
           )}

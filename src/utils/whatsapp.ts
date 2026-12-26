@@ -171,6 +171,61 @@ export function buildTenMinEndingMessage(params: {
   ].join('\n');
 }
 
+export function buildBookingConfirmationMessage(params: {
+  clubName: string;
+  bookingId: string;
+  stationName: string;
+  customerName: string;
+  dateLabel: string;
+  timeRange: string;
+  playerType: '1P' | '2P';
+  durationMinutes: number;
+  estimatedPrice: string;
+  lang?: 'roman' | 'en';
+}): string {
+  const shortCode = params.bookingId.slice(0, 10).toUpperCase();
+  if (params.lang === 'en') {
+    return [
+      `*${params.clubName} — Booking Confirmed!*`,
+      `Booking ID: ${shortCode}`,
+      `Name: ${params.customerName}`,
+      `Console: ${params.stationName} (${params.playerType} · ${params.durationMinutes} min)`,
+      `Date: ${params.dateLabel}`,
+      `Time Slot: *${params.timeRange}*`,
+      `Estimated Bill: ${params.estimatedPrice}`,
+      ``,
+      `Please arrive 5 minutes before your slot. Thank you!`,
+    ].join('\n');
+  }
+  return [
+    `*${params.clubName} — Booking Confirm Ho Gayi!*`,
+    `Assalam-o-Alaikum ${params.customerName} bhai,`,
+    `Aap ne *${params.stationName}* book kar liya hai:`,
+    `Date: ${params.dateLabel}`,
+    `Time: *${params.timeRange}* (${params.durationMinutes} min)`,
+    `Players: ${params.playerType}`,
+    `Estimated Bill: ${params.estimatedPrice}`,
+    `Booking ID: ${shortCode}`,
+    ``,
+    `Meharbani farma kar time se 5 minute pehle tashreef le aayein. Shukriya!`,
+  ].join('\n');
+}
+
+export function buildBookingGroupInviteMessage(params: {
+  clubName: string;
+  bookingUrl: string;
+}): string {
+  return [
+    `*${params.clubName} — Live PS5 Booking & Pre-Booking*`,
+    ``,
+    `Neeche link khol kar check karein ke PS5 01 ya PS5 02 abhi khali hain ya booked — aur apna time slot pehle book kar lein!`,
+    ``,
+    `${params.bookingUrl}`,
+    ``,
+    `(Pehle aayein, pehle paayein! Booking ke baad slot khud lock ho jata hai.)`,
+  ].join('\n');
+}
+
 export async function copyTextSafely(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {

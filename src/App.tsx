@@ -21,7 +21,9 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SessionsPage } from './pages/SessionsPage';
 import { UserGuide } from './pages/UserGuide';
 import { CustomerCheckinPage } from './components/CustomerCheckinPage';
+import { CustomerBookingPage } from './components/CustomerBookingPage';
 import { QrCheckinModal } from './components/QrCheckinModal';
+import { BookingsPage } from './pages/BookingsPage';
 import type { GameSession, QueueItem, Station, StationId } from './types';
 import type { ExportResult } from './utils/exports';
 import { getSessionRemaining } from './utils/billing';
@@ -165,6 +167,14 @@ const MainShell: React.FC = () => {
                 });
               }
             }}
+          />
+        );
+      case 'bookings':
+        return (
+          <BookingsPage
+            onShareText={(title, text, phone) =>
+              setShareModal({ open: true, title, text, phone: phone ?? '', exportResult: null })
+            }
           />
         );
       case 'pending':
@@ -326,13 +336,17 @@ const MainShell: React.FC = () => {
 };
 
 export default function App() {
-  const checkinToken =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('checkin')
-      : null;
+  const params =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const checkinToken = params?.get('checkin');
+  const isBookingMode = params?.get('book') === '1' || params?.get('book') === 'true' || Boolean(params?.get('bid'));
 
   if (checkinToken) {
     return <CustomerCheckinPage token={checkinToken} />;
+  }
+
+  if (isBookingMode) {
+    return <CustomerBookingPage />;
   }
 
   return (

@@ -42,6 +42,7 @@ import {
 import { generateId } from '../utils/id';
 import { sendLocalNotification } from '../utils/notifications';
 import { generateSaltHex, hashPinWithSalt } from '../utils/security';
+import { getStationLivePayload, syncClubLiveStatus } from '../services/bookings';
 
 const AUTO_LOCK_MS: Record<AutoLockOption, number | null> = {
   off: null,
@@ -1591,6 +1592,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [currentUserId, makeAuditEntry, showToast]
   );
+
+  // Sync public zero-PII station status & rates to Firestore for the Fixed Booking QR page
+  const lastLiveSyncHashRef = useRef<string>('');
+  useEffect(() => {
+    if (!ready || !data) return;
+    const payload = getStationLivePayload(data.settings, data.stations, data.sessions);
+    const hash = JSON.stringify(payload);
+    if (hash === lastLiveSyncHashRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void syncClubLiveStatus(data.settings, data.stations, data.sessions)
+        .then(() => {
+          lastLiveSyncHashRef.current = hash;
+        })
+        .catch(() => {
+          // Offline or transient failure — core app continues unaffected
+        });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [ready, data]);
 
   const pendingStats = useMemo(() => {
     if (!data) return { count: 0, total: 0, paidCount: 0 };

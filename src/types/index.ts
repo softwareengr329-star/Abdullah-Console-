@@ -30,6 +30,7 @@ export type ExpenseCategory =
 
 export type AppPage =
   | 'dashboard'
+  | 'bookings'
   | 'pending'
   | 'paid'
   | 'sessions'

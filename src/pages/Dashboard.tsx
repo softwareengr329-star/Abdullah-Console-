@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  CalendarCheck2,
   Clock3,
   Download,
   Gamepad2,
@@ -399,7 +400,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActivePage('bookings')}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/30 text-violet-700 dark:text-violet-300 text-sm font-semibold transition-colors whitespace-nowrap"
+          >
+            <CalendarCheck2 className="w-4 h-4" />
+            Booking QR
+          </button>
           <button
             type="button"
             onClick={() => onOpenStart()}
