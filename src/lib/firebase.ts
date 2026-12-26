@@ -1,10 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalAutoDetectLongPolling: true,
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -63,12 +69,12 @@ let connectionTested = false;
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested) return;
   connectionTested = true;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return;
+  }
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-    // Expected permission-denied on /test/connection confirms server connectivity cleanly
+    await getDocFromServer(doc(db, 'clubMeta', 'liveStatus'));
+  } catch {
+    // Transient offline/network errors are handled silently so the app stays usable offline
   }
 }
