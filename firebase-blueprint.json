@@ -164,6 +164,10 @@
         "e2eePublicJwk": {
           "type": "object",
           "description": "Strictly public-only RSA-OAEP-256 JWK (kty, n, e, alg, ext only; private fields forbidden by rules)."
+        },
+        "e2eeIntegrated": {
+          "type": "boolean",
+          "description": "Permanent one-time booking portal integration lock. Once true, e2eeKeyId, e2eePublicJwk, and e2eeIntegrated are immutable forever."
         }
       },
       "required": [

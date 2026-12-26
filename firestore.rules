@@ -155,7 +155,7 @@ service cloud.firestore {
           'station1ExpectedEndMillis', 'station2ExpectedEndMillis',
           'single30', 'single60', 'double30', 'double60',
           'openHour', 'closeHour', 'updatedAt',
-          'e2eeKeyId', 'e2eePublicJwk'
+          'e2eeKeyId', 'e2eePublicJwk', 'e2eeIntegrated'
         ])
         && data.clubName is string && data.clubName.size() >= 1 && data.clubName.size() <= 80
         && data.currencyPrefix is string && data.currencyPrefix.size() >= 1 && data.currencyPrefix.size() <= 12
@@ -174,7 +174,8 @@ service cloud.firestore {
         && data.closeHour > data.openHour
         && data.updatedAt is timestamp
         && (!('e2eeKeyId' in data) || (data.e2eeKeyId is string && data.e2eeKeyId.size() >= 4 && data.e2eeKeyId.size() <= 32))
-        && (!('e2eePublicJwk' in data) || isValidPublicJwk(data.e2eePublicJwk));
+        && (!('e2eePublicJwk' in data) || isValidPublicJwk(data.e2eePublicJwk))
+        && (!('e2eeIntegrated' in data) || data.e2eeIntegrated is bool);
     }
 
     // ---------- Booking Slot Lock Validation (Zero PII) ----------
@@ -299,7 +300,16 @@ service cloud.firestore {
 
       allow update: if docId == 'liveStatus'
         && isValidClubLiveStatus(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          !('e2eeIntegrated' in existing())
+          || existing().e2eeIntegrated != true
+          || (
+            incoming().e2eeIntegrated == true
+            && incoming().e2eeKeyId == existing().e2eeKeyId
+            && incoming().e2eePublicJwk == existing().e2eePublicJwk
+          )
+        );
 
       allow delete: if false;
     }
@@ -341,6 +351,8 @@ service cloud.firestore {
         && isValidBookingRecord(incoming())
         && incoming().id == bookingId
         && incoming().status == 'confirmed'
+        && 'e2ee' in incoming()
+        && isValidE2eeEnvelope(incoming().e2ee)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 

@@ -105,6 +105,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     serverKeyId: null,
     localKeyId: null,
     authorized: false,
+    integrated: false,
   });
   const [cancelBookingTarget, setCancelBookingTarget] = useState<BookingRecordDoc | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);

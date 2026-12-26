@@ -358,6 +358,29 @@ export async function importOwnerKeyBundle(
   return { keyId: cleaned.keyId, publicJwk: cleaned.publicJwk };
 }
 
+/** Verifies an encrypted Owner Key bundle and returns ONLY its public key without storing the private key on disk. */
+export async function verifyOwnerKeyBundlePublicOnly(
+  bundleText: string,
+  passphrase: string
+): Promise<{ keyId: string; publicJwk: PublicKeyJwk }> {
+  const plain = await decryptStringWithPassphrase('ac-owner-key-v1', bundleText.trim(), passphrase);
+  const parsed = JSON.parse(plain) as Partial<StoredKeypair>;
+  if (
+    typeof parsed.keyId !== 'string' ||
+    !parsed.publicJwk ||
+    !parsed.privateJwk ||
+    parsed.publicJwk.kty !== 'RSA' ||
+    typeof parsed.privateJwk.d !== 'string'
+  ) {
+    throw new Error('Invalid owner key bundle.');
+  }
+  const strictPub = toStrictPublicJwk(parsed.publicJwk);
+  const verifiedKeyId = await computeKeyId(strictPub);
+  // Prove the bundle genuinely holds the matching private key before trusting it
+  await crypto.subtle.importKey('jwk', parsed.privateJwk, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+  return { keyId: verifiedKeyId, publicJwk: strictPub };
+}
+
 export function isEncryptedBackupText(rawText: string): boolean {
   try {
     const parsed = JSON.parse(rawText) as { format?: string };

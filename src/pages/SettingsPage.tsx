@@ -118,6 +118,7 @@ export const SettingsPage: React.FC = () => {
     serverKeyId: null,
     localKeyId: null,
     authorized: false,
+    integrated: false,
   });
   const [confirmClaimOpen, setConfirmClaimOpen] = useState(false);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() => loadReminderPrefs());
@@ -831,6 +832,19 @@ export const SettingsPage: React.FC = () => {
                       {vaultStatus.serverKeyId ? ` · Club Master: ${vaultStatus.serverKeyId}` : ''}
                     </p>
                   )}
+                  {!vaultStatus.loading && (
+                    <p
+                      className={
+                        vaultStatus.integrated
+                          ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                          : 'text-amber-700 dark:text-amber-400 font-semibold'
+                      }
+                    >
+                      {vaultStatus.integrated
+                        ? 'Booking Portal: Integrated & Locked Permanently'
+                        : 'Booking Portal: Pending One-Time Setup (open /?book=1 once)'}
+                    </p>
+                  )}
                   {vaultStatus.authorized && (
                     <p className="text-emerald-700/90 dark:text-emerald-300/90">
                       Cloud Sync:{' '}
@@ -881,7 +895,7 @@ export const SettingsPage: React.FC = () => {
                 <Upload className="w-4 h-4" />
                 Import Key
               </button>
-              {!vaultStatus.loading && !vaultStatus.authorized && (
+              {!vaultStatus.loading && !vaultStatus.authorized && !vaultStatus.integrated && (
                 <button
                   type="button"
                   onClick={() => setConfirmClaimOpen(true)}

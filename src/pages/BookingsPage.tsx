@@ -51,6 +51,7 @@ export const BookingsPage: React.FC<BookingsPageProps> = ({ onShareText }) => {
     serverKeyId: null,
     localKeyId: null,
     authorized: false,
+    integrated: false,
   });
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);

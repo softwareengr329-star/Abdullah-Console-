@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bell,
@@ -9,9 +9,12 @@ import {
   Copy,
   Gamepad2,
   Globe,
+  KeyRound,
   Loader2,
   MessageCircle,
   RefreshCw,
+  ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import {
   createAtomicBooking,
@@ -24,6 +27,7 @@ import {
   formatReadableDate,
   formatSlotRange,
   getBookingDates,
+  integrateBookingPortalWithKey,
   mergeBookedRanges,
   subscribeBookingSlotsForDate,
   subscribeClubLiveStatus,
@@ -34,6 +38,7 @@ import {
 } from '../services/bookings';
 import type { PlayerType, StationId } from '../types';
 import { formatCurrency } from '../utils/billing';
+import { verifyOwnerKeyBundlePublicOnly } from '../utils/e2ee';
 import {
   buildBookingConfirmationMessage,
   buildWhatsAppUrl,
@@ -186,6 +191,16 @@ export const CustomerBookingPage: React.FC = () => {
 
   const [clubMeta, setClubMeta] = useState<ClubLiveStatusDoc | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [metaError, setMetaError] = useState(false);
+
+  // One-time Owner Key integration state (only shown before first integration)
+  const [setupKeyText, setSetupKeyText] = useState('');
+  const [setupPasscode, setSetupPasscode] = useState('');
+  const [setupFileName, setSetupFileName] = useState('');
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState('');
+  const [justIntegrated, setJustIntegrated] = useState(false);
+  const setupFileRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedDate, setSelectedDate] = useState(dates[0].dateKey);
   const [slots, setSlots] = useState<BookingSlotDoc[]>([]);
@@ -216,9 +231,11 @@ export const CustomerBookingPage: React.FC = () => {
     const unsub = subscribeClubLiveStatus(
       (data) => {
         setClubMeta(data);
+        setMetaError(false);
         setLoadingMeta(false);
       },
       () => {
+        setMetaError(true);
         setLoadingMeta(false);
       }
     );
@@ -377,11 +394,89 @@ export const CustomerBookingPage: React.FC = () => {
       if (err instanceof Error && err.message === 'SLOT_TAKEN') {
         setErrorText(t.errTaken);
         setStartMinutes(null);
+      } else if (err instanceof Error && err.message === 'E2EE_REQUIRED') {
+        setErrorText(
+          lang === 'roman'
+            ? 'Booking portal abhi owner key se integrate nahi hua. Pehle setup mukammal karein.'
+            : 'Booking portal is not yet connected to the owner encryption key.'
+        );
       } else {
         setErrorText(t.errGeneric);
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSetupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSetupError('');
+    try {
+      const content = await file.text();
+      setSetupKeyText(content.trim());
+      setSetupFileName(file.name);
+    } catch {
+      setSetupError(
+        lang === 'roman' ? 'Key file read nahi ho saki.' : 'Could not read the selected key file.'
+      );
+    } finally {
+      if (setupFileRef.current) setupFileRef.current.value = '';
+    }
+  };
+
+  const handleIntegrateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSetupError('');
+    if (!setupKeyText.trim()) {
+      setSetupError(
+        lang === 'roman'
+          ? 'Pehle Encrypted Key file (.json) select karein ya paste karein.'
+          : 'Please upload or paste the Encrypted Key file first.'
+      );
+      return;
+    }
+    if (!setupPasscode) {
+      setSetupError(
+        lang === 'roman' ? 'Apna Secret Passcode likhein.' : 'Please enter your Secret Passcode.'
+      );
+      return;
+    }
+
+    setSetupBusy(true);
+    try {
+      // Strictly verifies private key ownership in memory and extracts ONLY the public key
+      const verified = await verifyOwnerKeyBundlePublicOnly(setupKeyText, setupPasscode);
+      await integrateBookingPortalWithKey(verified.publicJwk, verified.keyId);
+      setJustIntegrated(true);
+      setSetupKeyText('');
+      setSetupPasscode('');
+      setSetupFileName('');
+      setClubMeta((prev) => ({
+        ...(prev ?? DEFAULT_META),
+        e2eeKeyId: verified.keyId,
+        e2eePublicJwk: verified.publicJwk,
+        e2eeIntegrated: true,
+      }));
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ALREADY_INTEGRATED') {
+        setSetupKeyText('');
+        setSetupPasscode('');
+      } else if (err instanceof Error && err.message.includes('Firestore')) {
+        setSetupError(
+          lang === 'roman'
+            ? 'Internet ya server error — dubara try karein.'
+            : 'Connection error while locking integration. Please try again.'
+        );
+      } else {
+        setSetupError(
+          lang === 'roman'
+            ? 'Key ya Secret Passcode ghalat hai — dobara check karein.'
+            : 'Invalid key bundle or passcode. Please check and try again.'
+        );
+      }
+    } finally {
+      setSetupBusy(false);
     }
   };
 
@@ -581,9 +676,210 @@ export const CustomerBookingPage: React.FC = () => {
     );
   }
 
+  const isPortalIntegrated = Boolean(
+    clubMeta?.e2eeIntegrated === true && clubMeta?.e2eeKeyId && clubMeta?.e2eePublicJwk
+  );
+
+  // Clean loading state so setup screen never flashes before live status responds
+  if (loadingMeta && !confirmed) {
+    return (
+      <div className="min-h-screen bg-[#07090F] text-slate-100 px-4 py-10 pt-safe pb-safe flex items-center justify-center">
+        <div className="w-full max-w-sm rounded-3xl bg-[#0D111C] border border-white/10 p-8 text-center space-y-3 shadow-2xl">
+          <Loader2 className="w-8 h-8 animate-spin text-blue-400 mx-auto" />
+          <p className="text-sm font-semibold text-white">{meta.clubName}</p>
+          <p className="text-xs text-slate-400">{t.offlineWait}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Offline/connection error state (do not falsely show setup screen when unreachable)
+  if (metaError && !clubMeta && !confirmed) {
+    return (
+      <div className="min-h-screen bg-[#07090F] text-slate-100 px-4 py-10 pt-safe pb-safe flex items-center justify-center">
+        <div className="w-full max-w-sm rounded-3xl bg-[#0D111C] border border-amber-500/30 p-7 text-center space-y-4 shadow-2xl">
+          <AlertCircle className="w-10 h-10 text-amber-400 mx-auto" />
+          <div>
+            <h1 className="text-lg font-display font-bold text-white">{meta.clubName}</h1>
+            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+              {lang === 'roman'
+                ? 'Internet connection check kar ke page refresh karein.'
+                : 'Could not reach live booking service. Please check your internet and reload.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
+          >
+            <RefreshCw className="w-4 h-4" />
+            {lang === 'roman' ? 'Dobara Try Karein' : 'Retry'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // One-Time Booking Portal Integration Screen — permanently disappears forever once completed
+  if (!isPortalIntegrated && !confirmed) {
+    return (
+      <div className="min-h-screen bg-[#07090F] text-slate-100 px-4 py-6 pt-safe pb-10 flex flex-col items-center justify-center">
+        <div className="w-full max-w-md space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 flex items-center justify-center shrink-0">
+                <Gamepad2 className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-base font-display font-bold text-white truncate">{meta.clubName}</h1>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {lang === 'roman' ? 'One-Time Setup' : 'One-Time Setup'}
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center rounded-xl bg-[#0D111C] border border-white/10 p-0.5 text-[11px] font-semibold shrink-0">
+              <button
+                type="button"
+                onClick={() => toggleLang('roman')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors ${
+                  lang === 'roman' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Roman
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLang('en')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors ${
+                  lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                ENG
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleIntegrateSubmit}
+            className="rounded-3xl bg-[#0D111C] border border-emerald-500/35 p-5 sm:p-6 shadow-2xl space-y-4"
+          >
+            <div className="text-center space-y-2">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-7 h-7 text-emerald-400" />
+              </div>
+              <h2 className="text-xl font-display font-bold text-white">
+                {lang === 'roman' ? 'Booking App Integrate Karein' : 'Integrate Booking Portal'}
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {lang === 'roman'
+                  ? 'Link share karne se pehle Abdullah apni Encrypted Key aur passcode sirf ek dafa yahan lagaye. Uske baad yeh option hamesha ke liye khatam ho jaye ga aur saari bookings sirf Abdullah aur us ke bhai ke paas encrypted jayen gi.'
+                  : 'Connect Abdullah’s Encrypted Key file and passcode once before sharing this link. After integration, this setup screen disappears permanently and all bookings encrypt directly to Abdullah and his brother.'}
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <input
+                ref={setupFileRef}
+                type="file"
+                accept="application/json,.json,text/plain,.txt"
+                onChange={handleSetupFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => setupFileRef.current?.click()}
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-slate-100 text-xs font-semibold transition-colors"
+              >
+                <Upload className="w-4 h-4 text-emerald-400" />
+                {setupFileName
+                  ? `${setupFileName} ✓`
+                  : lang === 'roman'
+                    ? 'Key File Upload Karein (.json)'
+                    : 'Load Key File (.json)'}
+              </button>
+
+              <textarea
+                rows={3}
+                value={setupKeyText}
+                onChange={(e) => {
+                  setSetupKeyText(e.target.value);
+                  setSetupFileName('');
+                  setSetupError('');
+                }}
+                placeholder={
+                  lang === 'roman'
+                    ? 'Ya Encrypted Key yahan paste karein...'
+                    : 'Or paste Encrypted Key JSON here...'
+                }
+                className="w-full rounded-xl bg-[#07090F] border border-white/10 px-3 py-2.5 text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+              />
+
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={setupPasscode}
+                  onChange={(e) => {
+                    setSetupPasscode(e.target.value);
+                    setSetupError('');
+                  }}
+                  placeholder={lang === 'roman' ? 'Secret Passcode *' : 'Secret Passcode *'}
+                  className="w-full min-h-[46px] rounded-xl bg-[#07090F] border border-white/10 pl-10 pr-3.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                />
+              </div>
+            </div>
+
+            {setupError && (
+              <div className="rounded-xl bg-red-500/12 border border-red-500/35 px-3 py-2.5 flex items-start gap-2 text-xs text-red-300">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{setupError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={setupBusy}
+              className="w-full min-h-[50px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold transition-colors shadow-lg shadow-emerald-950/40"
+            >
+              {setupBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {lang === 'roman' ? 'Integrate ho raha hai...' : 'Integrating...'}
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4" />
+                  {lang === 'roman' ? 'Integrate Booking Portal (1-Time)' : 'Integrate Booking Portal'}
+                </>
+              )}
+            </button>
+
+            <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+              {lang === 'roman'
+                ? 'Private key is page par save nahi hoti — sirf public encryption lock permanently save hota hai.'
+                : 'Your private key is never saved on this public page — only the public encryption lock is stored permanently.'}
+            </p>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#07090F] text-slate-100 px-3 sm:px-4 py-5 pt-safe pb-12">
       <div className="w-full max-w-lg mx-auto space-y-5">
+        {justIntegrated && (
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 px-4 py-3 flex items-start gap-2.5 text-xs text-emerald-200">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <span>
+              {lang === 'roman'
+                ? 'Integration complete & permanently locked! Yeh setup screen ab dubara kabhi show nahi hogi — ab aap booking link share kar sakte hain.'
+                : 'Integration complete and permanently locked! The setup screen will never appear again — you can share this booking link now.'}
+            </span>
+          </div>
+        )}
+
         {/* Top bar: Language toggle */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

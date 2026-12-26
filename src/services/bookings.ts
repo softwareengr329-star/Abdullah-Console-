@@ -43,6 +43,7 @@ export interface ClubLiveStatusDoc {
   closeHour: number;
   e2eeKeyId?: string;
   e2eePublicJwk?: PublicKeyJwk;
+  e2eeIntegrated?: boolean;
   updatedAt?: unknown;
 }
 
@@ -280,6 +281,7 @@ export interface ClubVaultStatus {
   serverKeyId: string | null;
   localKeyId: string | null;
   authorized: boolean;
+  integrated: boolean;
 }
 
 export async function syncClubLiveStatus(
@@ -294,15 +296,27 @@ export async function syncClubLiveStatus(
   const forcePublish = options?.forcePublishKey === true;
 
   let keyToWrite: { keyId: string; publicJwk: PublicKeyJwk } | null = null;
+  let preserveIntegrated = false;
 
   try {
-    if (forcePublish) {
+    // Always read existing server doc first so a locked permanent integration or Master Key is never overwritten
+    const existingSnap = await getDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID));
+    const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
+    const isLockedIntegrated = existing?.e2eeIntegrated === true;
+
+    if (isLockedIntegrated && existing?.e2eeKeyId && existing?.e2eePublicJwk) {
+      preserveIntegrated = true;
+      keyToWrite = { keyId: existing.e2eeKeyId, publicJwk: existing.e2eePublicJwk };
+      if (forcePublish) {
+        const localPub = getCachedOwnerPublicKey();
+        if (!localPub || localPub.keyId !== existing.e2eeKeyId) {
+          throw new Error('PORTAL_LOCKED');
+        }
+      }
+    } else if (forcePublish) {
       const kp = await ensureOwnerKeypair();
       keyToWrite = { keyId: kp.keyId, publicJwk: kp.publicJwk };
     } else {
-      // Read existing server key first so an unpaired/other browser can NEVER hijack the club's Master Key
-      const existingSnap = await getDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID));
-      const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
       const localPub = getCachedOwnerPublicKey();
 
       if (existing?.e2eeKeyId && existing?.e2eePublicJwk) {
@@ -324,9 +338,79 @@ export async function syncClubLiveStatus(
     await setDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID), {
       ...payload,
       ...(keyToWrite ? { e2eeKeyId: keyToWrite.keyId, e2eePublicJwk: keyToWrite.publicJwk } : {}),
+      ...(preserveIntegrated ? { e2eeIntegrated: true } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'PORTAL_LOCKED') {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/** Permanently integrates the public booking portal with the verified Owner public key (one-time only). */
+export async function integrateBookingPortalWithKey(
+  publicJwk: PublicKeyJwk,
+  keyId: string
+): Promise<void> {
+  const path = `${CLUB_META_COLLECTION}/${LIVE_STATUS_ID}`;
+  const docRef = doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
+
+    if (existing?.e2eeIntegrated === true) {
+      throw new Error('ALREADY_INTEGRATED');
+    }
+
+    const basePayload: Omit<ClubLiveStatusDoc, 'updatedAt' | 'e2eeKeyId' | 'e2eePublicJwk' | 'e2eeIntegrated'> =
+      existing
+        ? {
+            clubName: (existing.clubName || 'Abdullah Console').slice(0, 80),
+            currencyPrefix: (existing.currencyPrefix || 'Rs.').slice(0, 12),
+            station1Name: (existing.station1Name || 'PS5 01').slice(0, 60),
+            station2Name: (existing.station2Name || 'PS5 02').slice(0, 60),
+            station1Status: existing.station1Status || 'available',
+            station2Status: existing.station2Status || 'available',
+            station1ExpectedEndMillis: existing.station1ExpectedEndMillis ?? 0,
+            station2ExpectedEndMillis: existing.station2ExpectedEndMillis ?? 0,
+            single30: Math.max(1, Math.min(100000, Math.round(existing.single30 || 100))),
+            single60: Math.max(1, Math.min(100000, Math.round(existing.single60 || 200))),
+            double30: Math.max(1, Math.min(100000, Math.round(existing.double30 || 250))),
+            double60: Math.max(1, Math.min(100000, Math.round(existing.double60 || 400))),
+            openHour: existing.openHour ?? DEFAULT_OPEN_HOUR,
+            closeHour: existing.closeHour ?? DEFAULT_CLOSE_HOUR,
+          }
+        : {
+            clubName: 'Abdullah Console',
+            currencyPrefix: 'Rs.',
+            station1Name: 'PS5 01',
+            station2Name: 'PS5 02',
+            station1Status: 'available',
+            station2Status: 'available',
+            station1ExpectedEndMillis: 0,
+            station2ExpectedEndMillis: 0,
+            single30: 100,
+            single60: 200,
+            double30: 250,
+            double60: 400,
+            openHour: DEFAULT_OPEN_HOUR,
+            closeHour: DEFAULT_CLOSE_HOUR,
+          };
+
+    await setDoc(docRef, {
+      ...basePayload,
+      e2eeKeyId: keyId,
+      e2eePublicJwk: publicJwk,
+      e2eeIntegrated: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'ALREADY_INTEGRATED') {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -335,6 +419,7 @@ export function subscribeClubVaultStatus(
   onUpdate: (status: ClubVaultStatus) => void
 ): Unsubscribe {
   let latestServerKeyId: string | null = null;
+  let latestIntegrated = false;
   let loaded = false;
 
   const emit = () => {
@@ -345,12 +430,14 @@ export function subscribeClubVaultStatus(
       serverKeyId: latestServerKeyId,
       localKeyId,
       authorized,
+      integrated: latestIntegrated,
     });
   };
 
   const unsubMeta = subscribeClubLiveStatus(
     (meta) => {
       latestServerKeyId = meta?.e2eeKeyId ?? null;
+      latestIntegrated = meta?.e2eeIntegrated === true;
       loaded = true;
       emit();
     },
@@ -469,15 +556,15 @@ export async function createAtomicBooking(input: {
   );
   const bookingId = generateBookingId();
 
-  // Encrypt customer name, phone, and notes end-to-end when owner's public key is available
-  let e2eeEnvelope: E2eeEnvelope | undefined;
-  if (input.e2eePublicJwk && input.e2eeKeyId) {
-    e2eeEnvelope = await encryptCustomerDetails(input.e2eePublicJwk, input.e2eeKeyId, {
-      customerName: cleanName,
-      customerPhone: cleanPhone,
-      notes: cleanNotes,
-    });
+  // Encrypt customer name, phone, and notes end-to-end (mandatory by Firestore rules)
+  if (!input.e2eePublicJwk || !input.e2eeKeyId) {
+    throw new Error('E2EE_REQUIRED');
   }
+  const e2eeEnvelope = await encryptCustomerDetails(input.e2eePublicJwk, input.e2eeKeyId, {
+    customerName: cleanName,
+    customerPhone: cleanPhone,
+    notes: cleanNotes,
+  });
 
   const storedPayload = {
     id: bookingId,
@@ -491,12 +578,12 @@ export async function createAtomicBooking(input: {
     endMinutes,
     playerType: input.playerType,
     estimatedPrice: Math.max(1, Math.min(100000, Math.round(input.estimatedPrice))),
-    customerName: e2eeEnvelope ? 'Encrypted Booking' : cleanName,
-    customerPhone: e2eeEnvelope ? 'ENCRYPTED' : cleanPhone,
-    notes: e2eeEnvelope ? '' : cleanNotes,
+    customerName: 'Encrypted Booking',
+    customerPhone: 'ENCRYPTED',
+    notes: '',
     slotKeys,
     status: 'confirmed' as const,
-    ...(e2eeEnvelope ? { e2ee: e2eeEnvelope } : {}),
+    e2ee: e2eeEnvelope,
   };
 
   try {
