@@ -841,8 +841,8 @@ export const SettingsPage: React.FC = () => {
                       }
                     >
                       {vaultStatus.integrated
-                        ? 'Booking Portal: Integrated & Locked Permanently'
-                        : 'Booking Portal: Pending One-Time Setup (open /?book=1 once)'}
+                        ? `Booking Portal: Integrated (${vaultStatus.serverKeyId ?? 'Active'})`
+                        : 'Booking Portal: Pending Setup (open /?book=1)'}
                     </p>
                   )}
                   {vaultStatus.authorized && (
@@ -895,7 +895,7 @@ export const SettingsPage: React.FC = () => {
                 <Upload className="w-4 h-4" />
                 Import Key
               </button>
-              {!vaultStatus.loading && !vaultStatus.authorized && !vaultStatus.integrated && (
+              {!vaultStatus.loading && !vaultStatus.authorized && (
                 <button
                   type="button"
                   onClick={() => setConfirmClaimOpen(true)}

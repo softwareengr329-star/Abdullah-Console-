@@ -299,28 +299,20 @@ export async function syncClubLiveStatus(
   let preserveIntegrated = false;
 
   try {
-    // Always read existing server doc first so a locked permanent integration or Master Key is never overwritten
+    // Always read existing server doc first so passive status syncs never hijack the integrated key
     const existingSnap = await getDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID));
     const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
-    const isLockedIntegrated = existing?.e2eeIntegrated === true;
 
-    if (isLockedIntegrated && existing?.e2eeKeyId && existing?.e2eePublicJwk) {
-      preserveIntegrated = true;
-      keyToWrite = { keyId: existing.e2eeKeyId, publicJwk: existing.e2eePublicJwk };
-      if (forcePublish) {
-        const localPub = getCachedOwnerPublicKey();
-        if (!localPub || localPub.keyId !== existing.e2eeKeyId) {
-          throw new Error('PORTAL_LOCKED');
-        }
-      }
-    } else if (forcePublish) {
+    if (forcePublish) {
       const kp = await ensureOwnerKeypair();
       keyToWrite = { keyId: kp.keyId, publicJwk: kp.publicJwk };
+      preserveIntegrated = existing?.e2eeIntegrated === true || true;
     } else {
       const localPub = getCachedOwnerPublicKey();
+      preserveIntegrated = existing?.e2eeIntegrated === true;
 
       if (existing?.e2eeKeyId && existing?.e2eePublicJwk) {
-        // Preserve the locked Master Key already on the server (even if this device does not hold it)
+        // Preserve the integrated Master Key already on the server
         keyToWrite = { keyId: existing.e2eeKeyId, publicJwk: existing.e2eePublicJwk };
       } else if (localPub) {
         keyToWrite = localPub;
@@ -342,14 +334,11 @@ export async function syncClubLiveStatus(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (error instanceof Error && error.message === 'PORTAL_LOCKED') {
-      throw error;
-    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-/** Permanently integrates the public booking portal with the verified Owner public key (one-time only). */
+/** Integrates or switches the public booking portal to a verified Owner public key (automatically links that account's web). */
 export async function integrateBookingPortalWithKey(
   publicJwk: PublicKeyJwk,
   keyId: string
@@ -360,10 +349,6 @@ export async function integrateBookingPortalWithKey(
   try {
     const existingSnap = await getDoc(docRef);
     const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
-
-    if (existing?.e2eeIntegrated === true) {
-      throw new Error('ALREADY_INTEGRATED');
-    }
 
     const basePayload: Omit<ClubLiveStatusDoc, 'updatedAt' | 'e2eeKeyId' | 'e2eePublicJwk' | 'e2eeIntegrated'> =
       existing
@@ -408,9 +393,6 @@ export async function integrateBookingPortalWithKey(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (error instanceof Error && error.message === 'ALREADY_INTEGRATED') {
-      throw error;
-    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

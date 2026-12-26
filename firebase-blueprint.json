@@ -167,7 +167,7 @@
         },
         "e2eeIntegrated": {
           "type": "boolean",
-          "description": "Permanent one-time booking portal integration lock. Once true, e2eeKeyId, e2eePublicJwk, and e2eeIntegrated are immutable forever."
+          "description": "True once the booking portal has been integrated with an Owner public key; can be switched to another verified Owner key."
         }
       },
       "required": [

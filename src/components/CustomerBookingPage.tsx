@@ -15,6 +15,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   createAtomicBooking,
@@ -189,13 +190,14 @@ export const CustomerBookingPage: React.FC = () => {
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [metaError, setMetaError] = useState(false);
 
-  // One-time Owner Key integration state (only shown before first integration)
+  // Owner Key integration & account switch state
   const [setupKeyText, setSetupKeyText] = useState('');
   const [setupPasscode, setSetupPasscode] = useState('');
   const [setupFileName, setSetupFileName] = useState('');
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState('');
-  const [justIntegrated, setJustIntegrated] = useState(false);
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
+  const [integratedKeyIdBanner, setIntegratedKeyIdBanner] = useState<string | null>(null);
   const setupFileRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedDate, setSelectedDate] = useState(dates[0].dateKey);
@@ -444,7 +446,8 @@ export const CustomerBookingPage: React.FC = () => {
       // Strictly verifies private key ownership in memory and extracts ONLY the public key
       const verified = await verifyOwnerKeyBundlePublicOnly(setupKeyText, setupPasscode);
       await integrateBookingPortalWithKey(verified.publicJwk, verified.keyId);
-      setJustIntegrated(true);
+      setIntegratedKeyIdBanner(verified.keyId);
+      setSwitchModalOpen(false);
       setSetupKeyText('');
       setSetupPasscode('');
       setSetupFileName('');
@@ -455,20 +458,17 @@ export const CustomerBookingPage: React.FC = () => {
         e2eeIntegrated: true,
       }));
     } catch (err) {
-      if (err instanceof Error && err.message === 'ALREADY_INTEGRATED') {
-        setSetupKeyText('');
-        setSetupPasscode('');
-      } else if (err instanceof Error && err.message.includes('Firestore')) {
+      if (err instanceof Error && err.message.includes('Firestore')) {
         setSetupError(
           lang === 'roman'
             ? 'Internet ya server error — dubara try karein.'
-            : 'Connection error while locking integration. Please try again.'
+            : 'Connection error. Please try again.'
         );
       } else {
         setSetupError(
           lang === 'roman'
             ? 'Key ya Secret Passcode ghalat hai — dobara check karein.'
-            : 'Invalid key bundle or passcode. Please check and try again.'
+            : 'Invalid key file or passcode.'
         );
       }
     } finally {
@@ -858,18 +858,28 @@ export const CustomerBookingPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#07090F] text-slate-100 px-3 sm:px-4 py-5 pt-safe pb-12">
       <div className="w-full max-w-lg mx-auto space-y-5">
-        {justIntegrated && (
-          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 px-4 py-3 flex items-start gap-2.5 text-xs text-emerald-200">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span>
-              {lang === 'roman'
-                ? 'Integration done & locked! Ab link share kar sakte hain.'
-                : 'Integration locked! Ready to share.'}
-            </span>
+        {integratedKeyIdBanner && (
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 px-4 py-3 flex items-center justify-between gap-2 text-xs text-emerald-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">
+                {lang === 'roman'
+                  ? `Account integrated (${integratedKeyIdBanner}) — auto synced!`
+                  : `Account integrated (${integratedKeyIdBanner}) — synced!`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIntegratedKeyIdBanner(null)}
+              aria-label="Dismiss"
+              className="text-emerald-300/80 hover:text-white shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
-        {/* Top bar: Language toggle */}
+        {/* Top bar: New Account action + Language toggle */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 flex items-center justify-center shrink-0">
@@ -881,26 +891,44 @@ export const CustomerBookingPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="inline-flex items-center rounded-xl bg-[#0D111C] border border-white/10 p-0.5 text-[11px] font-semibold shrink-0">
-            <Globe className="w-3.5 h-3.5 text-slate-400 ml-2 mr-1 hidden sm:block" />
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => toggleLang('roman')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
-                lang === 'roman' ? 'bg-blue-600 text-white' : 'text-slate-400'
-              }`}
+              onClick={() => {
+                setSetupError('');
+                setSetupKeyText('');
+                setSetupPasscode('');
+                setSetupFileName('');
+                setSwitchModalOpen(true);
+              }}
+              className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-[#0D111C] hover:bg-white/[0.08] border border-white/10 px-2.5 text-[11px] font-semibold text-slate-300 transition-colors whitespace-nowrap"
+              title={lang === 'roman' ? 'New Account Integrate Karein' : 'Integrate New Account'}
             >
-              Roman
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{lang === 'roman' ? 'New Key' : 'New Key'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => toggleLang('en')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
-                lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-400'
-              }`}
-            >
-              ENG
-            </button>
+
+            <div className="inline-flex items-center rounded-xl bg-[#0D111C] border border-white/10 p-0.5 text-[11px] font-semibold shrink-0">
+              <Globe className="w-3.5 h-3.5 text-slate-400 ml-2 mr-1 hidden sm:block" />
+              <button
+                type="button"
+                onClick={() => toggleLang('roman')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
+                  lang === 'roman' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Roman
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLang('en')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
+                  lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                ENG
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1199,6 +1227,122 @@ export const CustomerBookingPage: React.FC = () => {
           </button>
         </form>
       </div>
+
+      {/* Modal: Switch / Integrate New Account Key */}
+      {switchModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => !setupBusy && setSwitchModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#0D111C] border border-emerald-500/35 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                <div>
+                  <h3 className="text-base font-display font-bold text-white">
+                    {lang === 'roman' ? 'New Account Integrate Karein' : 'Integrate New Account'}
+                  </h3>
+                  {clubMeta?.e2eeKeyId && (
+                    <p className="text-[11px] font-mono text-slate-400">
+                      Active: {clubMeta.e2eeKeyId}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={setupBusy}
+                onClick={() => setSwitchModalOpen(false)}
+                aria-label="Close"
+                className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 flex items-center justify-center text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleIntegrateSubmit} className="space-y-3">
+              <input
+                ref={setupFileRef}
+                type="file"
+                accept="application/json,.json,text/plain,.txt"
+                onChange={handleSetupFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => setupFileRef.current?.click()}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-slate-100 text-xs font-semibold transition-colors"
+              >
+                <Upload className="w-4 h-4 text-emerald-400" />
+                {setupFileName
+                  ? `${setupFileName} ✓`
+                  : lang === 'roman'
+                    ? 'Key File Upload Karein (.json)'
+                    : 'Load Key File (.json)'}
+              </button>
+
+              <textarea
+                rows={3}
+                value={setupKeyText}
+                onChange={(e) => {
+                  setSetupKeyText(e.target.value);
+                  setSetupFileName('');
+                  setSetupError('');
+                }}
+                placeholder={
+                  lang === 'roman'
+                    ? 'Ya Encrypted Key paste karein...'
+                    : 'Or paste Encrypted Key JSON...'
+                }
+                className="w-full rounded-xl bg-[#07090F] border border-white/10 px-3 py-2.5 text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+              />
+
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={setupPasscode}
+                  onChange={(e) => {
+                    setSetupPasscode(e.target.value);
+                    setSetupError('');
+                  }}
+                  placeholder={lang === 'roman' ? 'Secret Passcode *' : 'Secret Passcode *'}
+                  className="w-full min-h-[46px] rounded-xl bg-[#07090F] border border-white/10 pl-10 pr-3.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                />
+              </div>
+
+              {setupError && (
+                <div className="rounded-xl bg-red-500/12 border border-red-500/35 px-3 py-2 flex items-start gap-2 text-xs text-red-300">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{setupError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={setupBusy}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold transition-colors"
+              >
+                {setupBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {lang === 'roman' ? 'Integrating...' : 'Integrating...'}
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    {lang === 'roman' ? 'Integrate Account' : 'Integrate Account'}
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
