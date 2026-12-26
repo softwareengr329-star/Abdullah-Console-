@@ -325,7 +325,8 @@ export async function exportOwnerKeyBundle(passphrase: string): Promise<string> 
 
 export async function importOwnerKeyBundle(
   bundleText: string,
-  passphrase: string
+  passphrase: string,
+  expectedKeyId?: string | null
 ): Promise<{ keyId: string; publicJwk: PublicKeyJwk }> {
   const plain = await decryptStringWithPassphrase('ac-owner-key-v1', bundleText.trim(), passphrase);
   const parsed = JSON.parse(plain) as Partial<StoredKeypair>;
@@ -340,6 +341,9 @@ export async function importOwnerKeyBundle(
   }
   const strictPub = toStrictPublicJwk(parsed.publicJwk);
   const verifiedKeyId = await computeKeyId(strictPub);
+  if (expectedKeyId && verifiedKeyId !== expectedKeyId) {
+    throw new Error('KEY_MISMATCH');
+  }
   const cleaned: StoredKeypair = {
     keyId: verifiedKeyId,
     publicJwk: strictPub,

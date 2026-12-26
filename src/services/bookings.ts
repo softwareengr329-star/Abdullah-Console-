@@ -373,6 +373,17 @@ export function subscribeClubVaultStatus(
   };
 }
 
+export async function fetchClubMasterKeyId(): Promise<string | null> {
+  try {
+    const snap = await getDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID));
+    if (!snap.exists()) return null;
+    const data = snap.data() as ClubLiveStatusDoc;
+    return data.e2eeKeyId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeClubLiveStatus(
   onUpdate: (data: ClubLiveStatusDoc | null) => void,
   onError?: (err: unknown) => void

@@ -1151,21 +1151,45 @@ export const SettingsPage: React.FC = () => {
                   rows={5}
                   className="w-full rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 p-3 text-[11px] font-mono break-all"
                 />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const ok = await copyTextSafely(exportedKeyBundle);
-                    if (ok) {
-                      setKeyCopied(true);
-                      showToast('Encrypted key code copied.', 'success');
-                      setTimeout(() => setKeyCopied(false), 1800);
-                    }
-                  }}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
-                >
-                  {keyCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  {keyCopied ? 'Copied!' : 'Copy Encrypted Key Code'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(exportedKeyBundle);
+                      if (ok) {
+                        setKeyCopied(true);
+                        showToast('Encrypted key code copied.', 'success');
+                        setTimeout(() => setKeyCopied(false), 1800);
+                      }
+                    }}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    {keyCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    {keyCopied ? 'Copied!' : 'Copy Code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob([exportedKeyBundle], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `abdullah-club-owner-key-${e2eeKeyId || 'master'}.json`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      showToast('Key file download ho gayi — bhai ko privately bhej dein!', 'success');
+                    }}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    Save Key File
+                  </button>
+                </div>
+                <p className="text-[11px] text-amber-600 dark:text-amber-300 leading-snug">
+                  Safety tip: Key file aur passcode alag alag bhejein (jaise file WhatsApp par, passcode call/SMS par).
+                </p>
               </div>
             )}
 
