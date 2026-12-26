@@ -9,6 +9,14 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
 import type { AppSettings, PackageMinutes, PlayerType, Station } from '../types';
+import {
+  decryptCustomerDetails,
+  encryptCustomerDetails,
+  ensureOwnerKeypair,
+  getCachedOwnerPublicKey,
+  type E2eeEnvelope,
+  type PublicKeyJwk,
+} from '../utils/e2ee';
 
 export type QrCheckinStatus = 'open' | 'submitted' | 'started' | 'cancelled';
 
@@ -30,6 +38,9 @@ export interface QrCheckinDoc {
   playerType: PlayerType;
   packageMinutes: PackageMinutes;
   notes: string;
+  e2eeKeyId?: string;
+  e2eePublicJwk?: PublicKeyJwk;
+  e2ee?: E2eeEnvelope;
   submittedAt?: unknown;
 }
 
@@ -59,6 +70,16 @@ export async function createQrCheckinTicket(
   const token = generateQrToken();
   const expiresAtMillis = Date.now() + TOKEN_TTL_MS;
 
+  let pubInfo = getCachedOwnerPublicKey();
+  if (!pubInfo) {
+    try {
+      const kp = await ensureOwnerKeypair();
+      pubInfo = { keyId: kp.keyId, publicJwk: kp.publicJwk };
+    } catch {
+      // Fallback safely
+    }
+  }
+
   const payload = {
     token,
     stationId: station.id,
@@ -77,6 +98,7 @@ export async function createQrCheckinTicket(
     playerType: '1P' as const,
     packageMinutes: 30 as const,
     notes: '',
+    ...(pubInfo ? { e2eeKeyId: pubInfo.keyId, e2eePublicJwk: pubInfo.publicJwk } : {}),
   };
 
   const path = `${COLLECTION}/${token}`;
@@ -101,7 +123,23 @@ export function subscribeQrCheckin(
         onUpdate(null);
         return;
       }
-      onUpdate(snap.data() as QrCheckinDoc);
+      const raw = snap.data() as QrCheckinDoc;
+      if (!raw.e2ee) {
+        onUpdate(raw);
+        return;
+      }
+      void decryptCustomerDetails(raw.e2ee).then((dec) => {
+        if (!dec) {
+          onUpdate(raw);
+          return;
+        }
+        onUpdate({
+          ...raw,
+          customerName: dec.customerName || raw.customerName,
+          customerPhone: dec.customerPhone || raw.customerPhone,
+          notes: dec.notes,
+        });
+      });
     },
     (error) => {
       onError(error);
@@ -136,6 +174,8 @@ export async function submitCustomerCheckin(
     playerType: PlayerType;
     packageMinutes: PackageMinutes;
     notes: string;
+    e2eeKeyId?: string;
+    e2eePublicJwk?: PublicKeyJwk;
   }
 ): Promise<void> {
   const cleanName = input.customerName.trim().slice(0, 80);
@@ -143,14 +183,24 @@ export async function submitCustomerCheckin(
   const cleanPhone = input.customerPhone.trim().slice(0, 24);
   const cleanNotes = input.notes.trim().slice(0, 200);
 
+  let e2eeEnvelope: E2eeEnvelope | undefined;
+  if (input.e2eePublicJwk && input.e2eeKeyId) {
+    e2eeEnvelope = await encryptCustomerDetails(input.e2eePublicJwk, input.e2eeKeyId, {
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      notes: cleanNotes,
+    });
+  }
+
   const path = `${COLLECTION}/${token}`;
   try {
     await updateDoc(doc(db, COLLECTION, token), {
-      customerName: cleanName,
-      customerPhone: cleanPhone,
+      customerName: e2eeEnvelope ? 'Encrypted Check-In' : cleanName,
+      customerPhone: e2eeEnvelope ? 'ENCRYPTED' : cleanPhone,
       playerType: input.playerType,
       packageMinutes: input.packageMinutes,
-      notes: cleanNotes,
+      notes: e2eeEnvelope ? '' : cleanNotes,
+      ...(e2eeEnvelope ? { e2ee: e2eeEnvelope } : {}),
       status: 'submitted',
       submittedAt: serverTimestamp(),
     });

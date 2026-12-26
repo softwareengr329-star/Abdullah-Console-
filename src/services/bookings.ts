@@ -14,6 +14,14 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
 import type { AppSettings, GameSession, PlayerType, PricingRates, Station, StationId } from '../types';
+import {
+  decryptCustomerDetails,
+  encryptCustomerDetails,
+  ensureOwnerKeypair,
+  getCachedOwnerPublicKey,
+  type E2eeEnvelope,
+  type PublicKeyJwk,
+} from '../utils/e2ee';
 
 export type BookingDuration = 30 | 60 | 90 | 120;
 export type BookingStatus = 'confirmed' | 'started' | 'cancelled';
@@ -33,6 +41,8 @@ export interface ClubLiveStatusDoc {
   double60: number;
   openHour: number;
   closeHour: number;
+  e2eeKeyId?: string;
+  e2eePublicJwk?: PublicKeyJwk;
   updatedAt?: unknown;
 }
 
@@ -62,6 +72,9 @@ export interface BookingRecordDoc {
   notes: string;
   slotKeys: string[];
   status: BookingStatus;
+  e2ee?: E2eeEnvelope;
+  isEncrypted?: boolean;
+  lockedForThisDevice?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -264,10 +277,20 @@ export async function syncClubLiveStatus(
 ): Promise<void> {
   void testFirestoreConnection();
   const payload = getStationLivePayload(settings, stations, sessions);
+  let pubInfo = getCachedOwnerPublicKey();
+  if (!pubInfo) {
+    try {
+      const kp = await ensureOwnerKeypair();
+      pubInfo = { keyId: kp.keyId, publicJwk: kp.publicJwk };
+    } catch {
+      // Fallback safely if crypto unavailable
+    }
+  }
   const path = `${CLUB_META_COLLECTION}/${LIVE_STATUS_ID}`;
   try {
     await setDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID), {
       ...payload,
+      ...(pubInfo ? { e2eeKeyId: pubInfo.keyId, e2eePublicJwk: pubInfo.publicJwk } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -340,6 +363,8 @@ export async function createAtomicBooking(input: {
   customerName: string;
   customerPhone: string;
   notes: string;
+  e2eeKeyId?: string;
+  e2eePublicJwk?: PublicKeyJwk;
 }): Promise<BookingRecordDoc> {
   const cleanName = input.customerName.trim().slice(0, 80);
   const cleanPhone = input.customerPhone.trim().slice(0, 24);
@@ -358,7 +383,17 @@ export async function createAtomicBooking(input: {
   );
   const bookingId = generateBookingId();
 
-  const bookingPayload: BookingRecordDoc = {
+  // Encrypt customer name, phone, and notes end-to-end when owner's public key is available
+  let e2eeEnvelope: E2eeEnvelope | undefined;
+  if (input.e2eePublicJwk && input.e2eeKeyId) {
+    e2eeEnvelope = await encryptCustomerDetails(input.e2eePublicJwk, input.e2eeKeyId, {
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      notes: cleanNotes,
+    });
+  }
+
+  const storedPayload = {
     id: bookingId,
     stationId: input.stationId,
     stationName: input.stationName.slice(0, 60),
@@ -370,11 +405,12 @@ export async function createAtomicBooking(input: {
     endMinutes,
     playerType: input.playerType,
     estimatedPrice: Math.max(1, Math.min(100000, Math.round(input.estimatedPrice))),
-    customerName: cleanName,
-    customerPhone: cleanPhone,
-    notes: cleanNotes,
+    customerName: e2eeEnvelope ? 'Encrypted Booking' : cleanName,
+    customerPhone: e2eeEnvelope ? 'ENCRYPTED' : cleanPhone,
+    notes: e2eeEnvelope ? '' : cleanNotes,
     slotKeys,
-    status: 'confirmed',
+    status: 'confirmed' as const,
+    ...(e2eeEnvelope ? { e2ee: e2eeEnvelope } : {}),
   };
 
   try {
@@ -413,21 +449,51 @@ export async function createAtomicBooking(input: {
         }
       });
 
-      // Create booking record
+      // Create booking record (PII stays ciphertext in Firestore when e2ee envelope is attached)
       tx.set(doc(db, BOOKINGS_COLLECTION, bookingId), {
-        ...bookingPayload,
+        ...storedPayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     });
 
-    return bookingPayload;
+    // Return plaintext copy locally for the customer's immediate confirmation card
+    return {
+      ...storedPayload,
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      notes: cleanNotes,
+      isEncrypted: Boolean(e2eeEnvelope),
+    };
   } catch (error) {
     if (error instanceof Error && error.message === 'SLOT_TAKEN') {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `${BOOKINGS_COLLECTION}/${bookingId}`);
   }
+}
+
+export async function decryptBookingRecord(raw: BookingRecordDoc): Promise<BookingRecordDoc> {
+  if (!raw.e2ee) return raw;
+  const decrypted = await decryptCustomerDetails(raw.e2ee);
+  if (!decrypted) {
+    return {
+      ...raw,
+      isEncrypted: true,
+      lockedForThisDevice: true,
+      customerName: 'Locked (Owner Key Needed)',
+      customerPhone: 'Encrypted',
+      notes: 'Import Owner Encryption Key in Settings to view.',
+    };
+  }
+  return {
+    ...raw,
+    isEncrypted: true,
+    lockedForThisDevice: false,
+    customerName: decrypted.customerName || raw.customerName,
+    customerPhone: decrypted.customerPhone || raw.customerPhone,
+    notes: decrypted.notes,
+  };
 }
 
 export async function fetchBookingById(bookingId: string): Promise<BookingRecordDoc | null> {
@@ -438,7 +504,8 @@ export async function fetchBookingById(bookingId: string): Promise<BookingRecord
   try {
     const snap = await getDoc(doc(db, BOOKINGS_COLLECTION, bookingId));
     if (!snap.exists()) return null;
-    return snap.data() as BookingRecordDoc;
+    const raw = snap.data() as BookingRecordDoc;
+    return await decryptBookingRecord(raw);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -459,13 +526,15 @@ export function subscribeUpcomingBookings(
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs
+      const rawList = snap.docs
         .map((d) => d.data() as BookingRecordDoc)
         .sort((a, b) => {
           if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
           return a.startMinutes - b.startMinutes;
         });
-      onUpdate(list);
+      void Promise.all(rawList.map((r) => decryptBookingRecord(r))).then((decryptedList) => {
+        onUpdate(decryptedList);
+      });
     },
     (err) => {
       onError?.(err);

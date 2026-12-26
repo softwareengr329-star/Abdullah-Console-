@@ -43,6 +43,29 @@ service cloud.firestore {
       return (v is int || v is float) && v >= 0 && v <= 9999999999999;
     }
 
+    // Strictly allows ONLY RSA public key fields (mathematically forbids private fields d, p, q, dp, dq, qi)
+    function isValidPublicJwk(jwk) {
+      return jwk is map
+        && jwk.keys().hasAll(['kty', 'n', 'e', 'alg', 'ext'])
+        && jwk.keys().hasOnly(['kty', 'n', 'e', 'alg', 'ext'])
+        && jwk.kty == 'RSA'
+        && jwk.alg == 'RSA-OAEP-256'
+        && jwk.ext is bool
+        && jwk.n is string && jwk.n.size() >= 100 && jwk.n.size() <= 1000
+        && jwk.e is string && jwk.e.size() >= 1 && jwk.e.size() <= 16;
+    }
+
+    // Hybrid RSA-OAEP + AES-256-GCM encrypted PII envelope
+    function isValidE2eeEnvelope(env) {
+      return env is map
+        && env.keys().hasAll(['keyId', 'ek', 'iv', 'ct'])
+        && env.keys().hasOnly(['keyId', 'ek', 'iv', 'ct'])
+        && env.keyId is string && env.keyId.size() >= 4 && env.keyId.size() <= 32
+        && env.ek is string && env.ek.size() >= 100 && env.ek.size() <= 800
+        && env.iv is string && env.iv.size() >= 12 && env.iv.size() <= 32
+        && env.ct is string && env.ct.size() >= 16 && env.ct.size() <= 2000;
+    }
+
     // ---------- QR Check-In Validation ----------
     function isValidQrCheckinFields(data) {
       return data.token is string
@@ -74,7 +97,10 @@ service cloud.firestore {
         && data.playerType in ['1P', '2P']
         && data.packageMinutes in [30, 60]
         && data.notes is string
-        && data.notes.size() <= 200;
+        && data.notes.size() <= 200
+        && (!('e2eeKeyId' in data) || (data.e2eeKeyId is string && data.e2eeKeyId.size() <= 32))
+        && (!('e2eePublicJwk' in data) || isValidPublicJwk(data.e2eePublicJwk))
+        && (!('e2ee' in data) || isValidE2eeEnvelope(data.e2ee));
     }
 
     function isValidQrCheckinCreate(data) {
@@ -88,7 +114,8 @@ service cloud.firestore {
           'token', 'stationId', 'stationName', 'clubName', 'currencyPrefix',
           'single30', 'single60', 'double30', 'double60',
           'status', 'createdAt', 'expiresAtMillis',
-          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes'
+          'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes',
+          'e2eeKeyId', 'e2eePublicJwk'
         ])
         && isValidQrCheckinFields(data);
     }
@@ -105,7 +132,7 @@ service cloud.firestore {
           'single30', 'single60', 'double30', 'double60',
           'status', 'createdAt', 'expiresAtMillis',
           'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes',
-          'submittedAt'
+          'e2eeKeyId', 'e2eePublicJwk', 'e2ee', 'submittedAt'
         ])
         && isValidQrCheckinFields(data)
         && (!('submittedAt' in data) || data.submittedAt is timestamp);
@@ -127,7 +154,8 @@ service cloud.firestore {
           'station1Status', 'station2Status',
           'station1ExpectedEndMillis', 'station2ExpectedEndMillis',
           'single30', 'single60', 'double30', 'double60',
-          'openHour', 'closeHour', 'updatedAt'
+          'openHour', 'closeHour', 'updatedAt',
+          'e2eeKeyId', 'e2eePublicJwk'
         ])
         && data.clubName is string && data.clubName.size() >= 1 && data.clubName.size() <= 80
         && data.currencyPrefix is string && data.currencyPrefix.size() >= 1 && data.currencyPrefix.size() <= 12
@@ -144,7 +172,9 @@ service cloud.firestore {
         && (data.openHour is int || data.openHour is float) && data.openHour >= 0 && data.openHour <= 23
         && (data.closeHour is int || data.closeHour is float) && data.closeHour >= 1 && data.closeHour <= 24
         && data.closeHour > data.openHour
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('e2eeKeyId' in data) || (data.e2eeKeyId is string && data.e2eeKeyId.size() >= 4 && data.e2eeKeyId.size() <= 32))
+        && (!('e2eePublicJwk' in data) || isValidPublicJwk(data.e2eePublicJwk));
     }
 
     // ---------- Booking Slot Lock Validation (Zero PII) ----------
@@ -180,7 +210,8 @@ service cloud.firestore {
           'dateKey', 'startMinutes', 'durationMinutes', 'endMinutes',
           'playerType', 'estimatedPrice',
           'customerName', 'customerPhone', 'notes',
-          'slotKeys', 'status', 'createdAt', 'updatedAt'
+          'slotKeys', 'status', 'createdAt', 'updatedAt',
+          'e2ee'
         ])
         && isValidId(data.id)
         && data.stationId in ['station-1', 'station-2']
@@ -200,7 +231,8 @@ service cloud.firestore {
         && data.slotKeys.size() * 30 == data.durationMinutes
         && data.status in ['confirmed', 'started', 'cancelled']
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('e2ee' in data) || isValidE2eeEnvelope(data.e2ee));
     }
 
     // One-time QR Check-In tickets (never listable; unguessable token required)
@@ -238,7 +270,7 @@ service cloud.firestore {
             && 'submittedAt' in incoming()
             && incoming().submittedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes', 'status', 'submittedAt'
+              'customerName', 'customerPhone', 'playerType', 'packageMinutes', 'notes', 'e2ee', 'status', 'submittedAt'
             ])
           )
           || (
@@ -299,7 +331,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Customer Bookings & Pre-Bookings
+    // Customer Bookings & Pre-Bookings (encrypted PII envelope supported)
     match /bookings/{bookingId} {
       allow get: if isValidId(bookingId);
       allow list: if isValidDateKey(resource.data.dateKey)

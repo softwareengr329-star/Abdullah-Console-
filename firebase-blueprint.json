@@ -94,6 +94,19 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when customer submitted the form."
+        },
+        "e2eeKeyId": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Identifier of the Owner RSA-OAEP-2048 public key used to encrypt check-in PII."
+        },
+        "e2eePublicJwk": {
+          "type": "object",
+          "description": "Strictly public-only RSA-OAEP-256 JWK (kty, n, e, alg, ext only; no private fields)."
+        },
+        "e2ee": {
+          "type": "object",
+          "description": "Hybrid RSA-OAEP-2048 + AES-256-GCM encrypted envelope containing customerName, customerPhone, and notes."
         }
       },
       "required": [
@@ -141,7 +154,17 @@
         "double60": { "type": "number" },
         "openHour": { "type": "number" },
         "closeHour": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "e2eeKeyId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "description": "Active Owner encryption key identifier."
+        },
+        "e2eePublicJwk": {
+          "type": "object",
+          "description": "Strictly public-only RSA-OAEP-256 JWK (kty, n, e, alg, ext only; private fields forbidden by rules)."
+        }
       },
       "required": [
         "clubName",
@@ -217,7 +240,11 @@
         "slotKeys": { "type": "array" },
         "status": { "type": "string", "enum": ["confirmed", "started", "cancelled"] },
         "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "e2ee": {
+          "type": "object",
+          "description": "Optional hybrid RSA-OAEP-2048 + AES-256-GCM encrypted envelope (keyId, ek, iv, ct) holding private customerName, customerPhone, and notes."
+        }
       },
       "required": [
         "id",

@@ -357,6 +357,8 @@ export const CustomerBookingPage: React.FC = () => {
         customerName,
         customerPhone,
         notes,
+        e2eeKeyId: meta.e2eeKeyId,
+        e2eePublicJwk: meta.e2eePublicJwk,
       });
       setConfirmed(created);
       setSavedLastId(created.id);

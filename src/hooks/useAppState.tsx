@@ -148,7 +148,7 @@ export interface AppContextValue {
   // Settings & Accounts
   updateStationName: (stationId: StationId, name: string) => Promise<void>;
   updatePricing: (pricing: PricingRates) => Promise<void>;
-  updateClubSettings: (partial: Partial<Pick<AppSettings, 'clubName' | 'currencyPrefix' | 'currencyCode' | 'autoLock' | 'theme' | 'notificationsEnabled'>>) => Promise<void>;
+  updateClubSettings: (partial: Partial<Pick<AppSettings, 'clubName' | 'currencyPrefix' | 'currencyCode' | 'autoLock' | 'theme' | 'notificationsEnabled' | 'lastBackupAtMillis'>>) => Promise<void>;
   changeUserPin: (userId: string, newPin: string) => Promise<void>;
   addStaffAccount: (name: string, role: UserRole, pin: string) => Promise<UserAccount | null>;
   removeUserAccount: (userId: string) => Promise<boolean>;
@@ -1408,7 +1408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       partial: Partial<
         Pick<
           AppSettings,
-          'clubName' | 'currencyPrefix' | 'currencyCode' | 'autoLock' | 'theme' | 'notificationsEnabled'
+          'clubName' | 'currencyPrefix' | 'currencyCode' | 'autoLock' | 'theme' | 'notificationsEnabled' | 'lastBackupAtMillis'
         >
       >
     ) => {

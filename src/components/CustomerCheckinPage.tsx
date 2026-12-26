@@ -80,6 +80,8 @@ export const CustomerCheckinPage: React.FC<CustomerCheckinPageProps> = ({ token 
         playerType,
         packageMinutes,
         notes,
+        e2eeKeyId: ticket.e2eeKeyId,
+        e2eePublicJwk: ticket.e2eePublicJwk,
       });
       setSubmitted(true);
     } catch {

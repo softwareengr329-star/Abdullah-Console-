@@ -1,12 +1,16 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Check,
+  Copy,
   Download,
   KeyRound,
+  Lock,
   Moon,
   Plus,
   RotateCcw,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -24,6 +28,17 @@ import {
   isNotificationSupported,
   requestNotificationPermission,
 } from '../utils/notifications';
+import {
+  decryptBackupJson,
+  encryptBackupJson,
+  ensureOwnerKeypair,
+  exportOwnerKeyBundle,
+  importOwnerKeyBundle,
+  isEncryptedBackupText,
+} from '../utils/e2ee';
+import { buildBackupPayload } from '../db/indexedDb';
+import { syncClubLiveStatus } from '../services/bookings';
+import { copyTextSafely } from '../utils/whatsapp';
 
 const AUTO_LOCK_OPTIONS: Array<{ value: AutoLockOption; label: string }> = [
   { value: 'off', label: 'Off' },
@@ -77,7 +92,29 @@ export const SettingsPage: React.FC = () => {
   const [resetPin, setResetPin] = useState('');
   const [resetConfirmed, setResetConfirmed] = useState(false);
   const [resetting, setResetting] = useState(false);
+
+  // Owner-only Encryption Vault state
+  const [e2eeKeyId, setE2eeKeyId] = useState<string>('');
+  const [vaultModal, setVaultModal] = useState<'none' | 'export-key' | 'import-key' | 'export-backup' | 'decrypt-backup'>('none');
+  const [vaultPass, setVaultPass] = useState('');
+  const [vaultPassConfirm, setVaultPassConfirm] = useState('');
+  const [exportedKeyBundle, setExportedKeyBundle] = useState('');
+  const [importKeyText, setImportKeyText] = useState('');
+  const [encryptedBackupRaw, setEncryptedBackupRaw] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [keyCopied, setKeyCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    ensureOwnerKeypair()
+      .then((kp) => {
+        setE2eeKeyId(kp.keyId);
+        void syncClubLiveStatus(data.settings, data.stations, data.sessions).catch(() => {});
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOwner]);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,6 +196,12 @@ export const SettingsPage: React.FC = () => {
     if (!file) return;
     try {
       const text = await file.text();
+      if (isEncryptedBackupText(text)) {
+        setEncryptedBackupRaw(text);
+        setVaultPass('');
+        setVaultModal('decrypt-backup');
+        return;
+      }
       const validation = inspectBackupJson(text);
       if (!validation.valid) {
         showToast(validation.error ?? 'Invalid backup file.', 'error');
@@ -169,6 +212,104 @@ export const SettingsPage: React.FC = () => {
       showToast('Failed to read backup file.', 'error');
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleExportEncryptedBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (vaultPass.length < 6) {
+      showToast('Passcode kam az kam 6 characters ka hona chahiye.', 'error');
+      return;
+    }
+    if (vaultPass !== vaultPassConfirm) {
+      showToast('Passcodes match nahi kar rahe.', 'error');
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      const plainJson = JSON.stringify(buildBackupPayload(data), null, 2);
+      const encryptedText = await encryptBackupJson(plainJson, vaultPass);
+      const blob = new Blob([encryptedText], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `abdullah-console-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      await updateClubSettings({ lastBackupAtMillis: Date.now() });
+      showToast('Encrypted backup download ho gaya!', 'success');
+      setVaultModal('none');
+      setVaultPass('');
+      setVaultPassConfirm('');
+    } catch {
+      showToast('Encrypted backup export nahi ho saka.', 'error');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleDecryptBackupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vaultPass) return;
+    setVaultBusy(true);
+    try {
+      const plainJson = await decryptBackupJson(encryptedBackupRaw, vaultPass);
+      const validation = inspectBackupJson(plainJson);
+      if (!validation.valid) {
+        showToast(validation.error ?? 'Invalid backup data.', 'error');
+      } else {
+        setVaultModal('none');
+        setVaultPass('');
+        setEncryptedBackupRaw('');
+        setPendingRestore(validation);
+      }
+    } catch {
+      showToast('Passcode ghalat hai — file decrypt nahi ho saki.', 'error');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleExportOwnerKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (vaultPass.length < 6) {
+      showToast('Passcode kam az kam 6 characters ka hona chahiye.', 'error');
+      return;
+    }
+    if (vaultPass !== vaultPassConfirm) {
+      showToast('Passcodes match nahi kar rahe.', 'error');
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      const bundle = await exportOwnerKeyBundle(vaultPass);
+      setExportedKeyBundle(bundle);
+      showToast('Encrypted Owner Key tayar hai — bhai ko privately bhej dein!', 'success');
+    } catch {
+      showToast('Key export nahi ho saki.', 'error');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleImportOwnerKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importKeyText.trim() || !vaultPass) return;
+    setVaultBusy(true);
+    try {
+      const info = await importOwnerKeyBundle(importKeyText, vaultPass);
+      setE2eeKeyId(info.keyId);
+      void syncClubLiveStatus(data.settings, data.stations, data.sessions).catch(() => {});
+      showToast(`Owner Key import ho gayi (${info.keyId})! Ab encrypted bookings open hongi.`, 'success');
+      setVaultModal('none');
+      setImportKeyText('');
+      setVaultPass('');
+    } catch {
+      showToast('Key ya passcode ghalat hai — import fail ho gaya.', 'error');
+    } finally {
+      setVaultBusy(false);
     }
   };
 
@@ -553,6 +694,20 @@ export const SettingsPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVaultPass('');
+                  setVaultPassConfirm('');
+                  setVaultModal('export-backup');
+                }}
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap"
+              >
+                <Lock className="w-4 h-4" />
+                Encrypted Backup
+              </button>
+            )}
             <button
               type="button"
               onClick={exportBackupJson}
@@ -579,6 +734,60 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Owner-Only Privacy & End-to-End Encryption Vault */}
+      {isOwner && (
+        <section className="rounded-2xl bg-emerald-500/[0.05] dark:bg-emerald-950/20 border border-emerald-500/30 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div>
+                <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+                  End-to-End Encryption Vault (Owners Only)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  Online bookings aur QR check-ins ke naam, phone aur notes customer ke phone par hi encrypt ho kar cloud mein save hote hain.
+                  Sirf Abdullah aur us ke bhai (jinke paas yeh private key hogi) unko read kar sakte hain — developer bhi nahi dekh sakta.
+                </p>
+                {e2eeKeyId && (
+                  <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 mt-1.5">
+                    Active Key ID: {e2eeKeyId}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setVaultPass('');
+                  setVaultPassConfirm('');
+                  setExportedKeyBundle('');
+                  setVaultModal('export-key');
+                }}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                <KeyRound className="w-4 h-4" />
+                Export Key (Brother)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVaultPass('');
+                  setImportKeyText('');
+                  setVaultModal('import-key');
+                }}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 text-xs font-semibold whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4" />
+                Import Key
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Owner-Only Full System Reset */}
       {isOwner && (
@@ -759,6 +968,189 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Vault Modals: Export Key / Import Key / Encrypted Backup / Decrypt Backup */}
+      {isOwner && vaultModal !== 'none' && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => !vaultBusy && setVaultModal('none')}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0E131F] border border-slate-200 dark:border-white/10 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
+                {vaultModal === 'export-key'
+                  ? 'Export Owner Key (Brother Device)'
+                  : vaultModal === 'import-key'
+                    ? 'Import Owner Key'
+                    : vaultModal === 'export-backup'
+                      ? 'Export Encrypted Backup'
+                      : 'Decrypt Backup File'}
+              </h3>
+              <button
+                type="button"
+                disabled={vaultBusy}
+                onClick={() => setVaultModal('none')}
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] -mt-1 -mr-1 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {vaultModal === 'export-key' && !exportedKeyBundle && (
+              <form onSubmit={handleExportOwnerKey} className="space-y-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Ek strong passcode (min 6 characters) set karein. Key is passcode se lock hogi — sirf bhai ko yeh code aur passcode alag se bhejein.
+                </p>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder="Secret Passcode (min 6 chars)"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={vaultPassConfirm}
+                  onChange={(e) => setVaultPassConfirm(e.target.value)}
+                  placeholder="Confirm Passcode"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={vaultBusy}
+                  className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"
+                >
+                  {vaultBusy ? 'Locking Key...' : 'Generate Transfer Code'}
+                </button>
+              </form>
+            )}
+
+            {vaultModal === 'export-key' && exportedKeyBundle && (
+              <div className="space-y-3">
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  Copy kar ke bhai ke phone mein &quot;Import Key&quot; mein paste kar dein (same passcode ke sath):
+                </p>
+                <textarea
+                  readOnly
+                  value={exportedKeyBundle}
+                  rows={5}
+                  className="w-full rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 p-3 text-[11px] font-mono break-all"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextSafely(exportedKeyBundle);
+                    if (ok) {
+                      setKeyCopied(true);
+                      showToast('Encrypted key code copied.', 'success');
+                      setTimeout(() => setKeyCopied(false), 1800);
+                    }
+                  }}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
+                >
+                  {keyCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {keyCopied ? 'Copied!' : 'Copy Encrypted Key Code'}
+                </button>
+              </div>
+            )}
+
+            {vaultModal === 'import-key' && (
+              <form onSubmit={handleImportOwnerKey} className="space-y-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Abdullah ke device se exported encrypted key code aur us ka passcode yahan paste karein.
+                </p>
+                <textarea
+                  required
+                  value={importKeyText}
+                  onChange={(e) => setImportKeyText(e.target.value)}
+                  rows={4}
+                  placeholder="Paste encrypted key code here..."
+                  className="w-full rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 p-3 text-[11px] font-mono"
+                />
+                <input
+                  type="password"
+                  required
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder="Secret Passcode"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={vaultBusy}
+                  className="w-full min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"
+                >
+                  {vaultBusy ? 'Importing...' : 'Unlock & Activate Key'}
+                </button>
+              </form>
+            )}
+
+            {vaultModal === 'export-backup' && (
+              <form onSubmit={handleExportEncryptedBackup} className="space-y-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Aap ka poora backup AES-256 encryption se lock hoga — is passcode ke bina koi file open nahi kar sake ga.
+                </p>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder="Backup Passcode (min 6 chars)"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={vaultPassConfirm}
+                  onChange={(e) => setVaultPassConfirm(e.target.value)}
+                  placeholder="Confirm Passcode"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={vaultBusy}
+                  className="w-full min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"
+                >
+                  {vaultBusy ? 'Encrypting...' : 'Download Encrypted Backup'}
+                </button>
+              </form>
+            )}
+
+            {vaultModal === 'decrypt-backup' && (
+              <form onSubmit={handleDecryptBackupSubmit} className="space-y-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Yeh encrypted backup file hai. Restore karne ke liye is ka passcode likhein.
+                </p>
+                <input
+                  type="password"
+                  required
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder="Backup Passcode"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={vaultBusy}
+                  className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"
+                >
+                  {vaultBusy ? 'Decrypting...' : 'Decrypt & Preview Restore'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
