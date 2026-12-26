@@ -1,14 +1,17 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   Download,
   KeyRound,
   Moon,
   Plus,
+  RotateCcw,
   Sun,
   Trash2,
   Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PWAInstallButton } from '../components/PWAInstallButton';
@@ -43,6 +46,7 @@ export const SettingsPage: React.FC = () => {
     exportBackupJson,
     inspectBackupJson,
     applyBackupRestore,
+    resetAllSystemData,
     showToast,
   } = useApp();
 
@@ -69,6 +73,10 @@ export const SettingsPage: React.FC = () => {
 
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<RestoreValidationResult | null>(null);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetPin, setResetPin] = useState('');
+  const [resetConfirmed, setResetConfirmed] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
@@ -572,6 +580,40 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
+      {/* Owner-Only Full System Reset */}
+      {isOwner && (
+        <section className="rounded-2xl bg-red-500/[0.06] dark:bg-red-950/25 border border-red-500/35 p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+              </div>
+              <div>
+                <h2 className="text-base font-display font-bold text-red-700 dark:text-red-300">
+                  Full System Reset (Owner Only)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  Saare sessions, pending/paid bills, payments, customers, waiting list, expenses aur Galla records clear karein.
+                  Owner account/PIN, pricing aur console names safe rahein ge. Staff yeh option use nahi kar sakta.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setResetPin('');
+                setResetConfirmed(false);
+                setResetModalOpen(true);
+              }}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reset All Data
+            </button>
+          </div>
+        </section>
+      )}
+
       <ConfirmDialog
         open={Boolean(removingUserId)}
         title="Remove Account"
@@ -606,6 +648,120 @@ export const SettingsPage: React.FC = () => {
         }}
         onCancel={() => setPendingRestore(null)}
       />
+
+      {/* Owner PIN-Verified Full System Reset Modal */}
+      {isOwner && resetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => !resetting && setResetModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#0E131F] border border-red-500/35 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
+                <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
+                  Poora System Reset Karein?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setResetModalOpen(false)}
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] -mt-1 -mr-1 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-red-500/10 border border-red-500/25 p-3 text-xs text-red-800 dark:text-red-200 space-y-1 leading-relaxed">
+              <p className="font-semibold">Yeh sab permanently clear ho jaye ga:</p>
+              <p>• All sessions, Pending &amp; Paid bills, Payment history</p>
+              <p>• Customers, Walk-in Waiting List, Expenses, Daily Closing (Galla), Audit logs</p>
+              <p className="pt-1 text-emerald-700 dark:text-emerald-300 font-medium">
+                Safe rahe ga: Owner PIN/accounts, Pricing rates, Club &amp; PS5 names.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={exportBackupJson}
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Pehle Backup JSON Download Karein (Recommended)
+            </button>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!resetConfirmed || resetPin.length !== 4) return;
+                setResetting(true);
+                try {
+                  const ok = await resetAllSystemData(resetPin);
+                  if (ok) {
+                    setResetModalOpen(false);
+                    setResetPin('');
+                    setResetConfirmed(false);
+                  }
+                } finally {
+                  setResetting(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                  Confirm karne ke liye apna Owner 4-digit PIN likhein
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={resetPin}
+                  onChange={(e) => setResetPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="Enter 4-digit Owner PIN"
+                  className="w-full min-h-[46px] rounded-xl bg-slate-50 dark:bg-[#07090F] border border-slate-200 dark:border-white/10 px-3.5 text-sm font-mono tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-red-500/60"
+                />
+              </div>
+
+              <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={resetConfirmed}
+                  onChange={(e) => setResetConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-red-600"
+                />
+                <span>
+                  Main samajhta hoon ke is device ka saara purana data permanently clear ho jaye ga aur wapas nahi aaye ga.
+                </span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => setResetModalOpen(false)}
+                  className="min-h-[46px] rounded-xl bg-slate-100 dark:bg-white/[0.08] text-slate-800 dark:text-slate-200 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetting || !resetConfirmed || resetPin.length !== 4}
+                  className="min-h-[46px] rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-45 text-white text-sm font-bold transition-colors"
+                >
+                  {resetting ? 'Resetting...' : 'Reset All Data'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

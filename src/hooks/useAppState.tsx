@@ -41,7 +41,7 @@ import {
 } from '../utils/billing';
 import { generateId } from '../utils/id';
 import { sendLocalNotification } from '../utils/notifications';
-import { generateSaltHex, hashPinWithSalt } from '../utils/security';
+import { generateSaltHex, hashPinWithSalt, verifyPin } from '../utils/security';
 import { getStationLivePayload, syncClubLiveStatus } from '../services/bookings';
 
 const AUTO_LOCK_MS: Record<AutoLockOption, number | null> = {
@@ -157,6 +157,7 @@ export interface AppContextValue {
   exportBackupJson: () => Promise<void>;
   inspectBackupJson: (rawText: string) => RestoreValidationResult;
   applyBackupRestore: (restored: HydratedData) => Promise<void>;
+  resetAllSystemData: (ownerPin: string) => Promise<boolean>;
 
   // Convenience derived stats
   pendingCount: number;
@@ -1593,6 +1594,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUserId, makeAuditEntry, showToast]
   );
 
+  const resetAllSystemData = useCallback(
+    async (ownerPin: string): Promise<boolean> => {
+      if (!data || !currentUser || currentUser.role !== 'owner') {
+        showToast('Sirf Owner pora system reset kar sakta hai. Staff ko permission nahi hai.', 'error');
+        return false;
+      }
+      if (!/^\d{4}$/.test(ownerPin)) {
+        showToast('Owner ka 4-digit PIN likhein.', 'error');
+        return false;
+      }
+      const valid = await verifyPin(ownerPin, currentUser.pinSalt, currentUser.pinHash);
+      if (!valid) {
+        showToast('Owner PIN ghalat hai. System reset nahi hua.', 'error');
+        return false;
+      }
+
+      const cleanStations: Station[] = data.stations.map((st) => ({
+        ...st,
+        maintenance: false,
+        activeSessionId: null,
+      }));
+      const cleanSettings: AppSettings = {
+        ...data.settings,
+        lastBackupAtMillis: null,
+        updatedAtMillis: Date.now(),
+      };
+      const audit = makeAuditEntry(
+        'Full System Reset',
+        'security',
+        'system-reset',
+        'All sessions, bills, payments, customers, waiting list, expenses, and Galla records cleared by Owner.'
+      );
+      const wiped: HydratedData = {
+        settings: cleanSettings,
+        stations: cleanStations,
+        users: data.users,
+        customers: [],
+        sessions: [],
+        payments: [],
+        queue: [],
+        expenses: [],
+        dailyClosings: [],
+        auditLogs: [audit],
+      };
+
+      await restoreFullDatabase(wiped);
+      setData(wiped);
+      setRecoveredSessionsCount(0);
+      setActivePage('dashboard');
+      void syncClubLiveStatus(cleanSettings, cleanStations, []).catch(() => {});
+      showToast('Poora system reset ho gaya — sab purana data clear ho chuka hai.', 'success');
+      return true;
+    },
+    [data, currentUser, makeAuditEntry, showToast]
+  );
+
   // Sync public zero-PII station status & rates to Firestore for the Fixed Booking QR page
   const lastLiveSyncHashRef = useRef<string>('');
   useEffect(() => {
@@ -1703,6 +1760,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportBackupJson,
         inspectBackupJson,
         applyBackupRestore,
+        resetAllSystemData,
         pendingCount: pendingStats.count,
         pendingTotalPkr: pendingStats.total,
         paidCount: pendingStats.paidCount,
