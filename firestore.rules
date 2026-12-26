@@ -289,7 +289,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public zero-PII club live status (single doc: liveStatus; allows switching to a verified public key)
+    // Public zero-PII club live status (single doc: liveStatus; permanently locked once integrated)
     match /clubMeta/{docId} {
       allow list: if false;
       allow get: if docId == 'liveStatus';
@@ -305,10 +305,9 @@ service cloud.firestore {
           !('e2eeIntegrated' in existing())
           || existing().e2eeIntegrated != true
           || (
-            'e2eeIntegrated' in incoming()
-            && incoming().e2eeIntegrated == true
-            && 'e2eeKeyId' in incoming()
-            && 'e2eePublicJwk' in incoming()
+            incoming().e2eeIntegrated == true
+            && incoming().e2eeKeyId == existing().e2eeKeyId
+            && incoming().e2eePublicJwk == existing().e2eePublicJwk
           )
         );
 

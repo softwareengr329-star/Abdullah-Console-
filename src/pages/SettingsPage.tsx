@@ -841,8 +841,8 @@ export const SettingsPage: React.FC = () => {
                       }
                     >
                       {vaultStatus.integrated
-                        ? `Booking Portal: Integrated (${vaultStatus.serverKeyId ?? 'Active'})`
-                        : 'Booking Portal: Pending Setup (open /?book=1)'}
+                        ? 'Booking Portal: Integrated & Locked Permanently'
+                        : 'Booking Portal: Pending One-Time Setup (open /?book=1 once)'}
                     </p>
                   )}
                   {vaultStatus.authorized && (
@@ -895,7 +895,7 @@ export const SettingsPage: React.FC = () => {
                 <Upload className="w-4 h-4" />
                 Import Key
               </button>
-              {!vaultStatus.loading && !vaultStatus.authorized && (
+              {!vaultStatus.loading && !vaultStatus.authorized && !vaultStatus.integrated && (
                 <button
                   type="button"
                   onClick={() => setConfirmClaimOpen(true)}
@@ -926,8 +926,12 @@ export const SettingsPage: React.FC = () => {
             });
             await syncClubVaultNow({ expectedServerKeyId: kp.keyId, quiet: true });
             showToast(`Club Master Key lock & encrypted cloud sync ho gaya (${kp.keyId})!`, 'success');
-          } catch {
-            showToast('Key lock nahi ho saki — internet check karein.', 'error');
+          } catch (err) {
+            if (err instanceof Error && err.message === 'PORTAL_LOCKED') {
+              showToast('Booking portal pehle se permanently lock hai aur change nahi ho sakta.', 'error');
+            } else {
+              showToast('Key lock nahi ho saki — internet check karein.', 'error');
+            }
           }
         }}
       />
