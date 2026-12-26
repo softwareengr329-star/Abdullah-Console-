@@ -26,8 +26,10 @@ import { QrCheckinModal } from './components/QrCheckinModal';
 import { BookingsPage } from './pages/BookingsPage';
 import type { GameSession, QueueItem, Station, StationId } from './types';
 import type { ExportResult } from './utils/exports';
-import { getSessionRemaining } from './utils/billing';
+import { formatCurrency, getSessionRemaining } from './utils/billing';
+import { formatReadableDate, formatSlotRange } from './services/bookings';
 import {
+  buildBookingConfirmationMessage,
   buildNextCustomerReminderMessage,
   buildPaidReceiptMessage,
   buildPendingReminderMessage,
@@ -166,6 +168,27 @@ const MainShell: React.FC = () => {
                   exportResult: null,
                 });
               }
+            }}
+            onShareBookingWhatsApp={(b) => {
+              const msg = buildBookingConfirmationMessage({
+                clubName: b.clubName,
+                bookingId: b.id,
+                stationName: b.stationName,
+                customerName: b.customerName,
+                dateLabel: formatReadableDate(b.dateKey, 'roman'),
+                timeRange: formatSlotRange(b.startMinutes, b.endMinutes),
+                playerType: b.playerType,
+                durationMinutes: b.durationMinutes,
+                estimatedPrice: formatCurrency(b.estimatedPrice, b.currencyPrefix),
+                lang: 'roman',
+              });
+              setShareModal({
+                open: true,
+                title: `WhatsApp Confirmation (${b.customerName})`,
+                text: msg,
+                phone: b.customerPhone,
+                exportResult: null,
+              });
             }}
           />
         );

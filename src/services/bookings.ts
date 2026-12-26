@@ -445,13 +445,15 @@ export async function fetchBookingById(bookingId: string): Promise<BookingRecord
 }
 
 export function subscribeUpcomingBookings(
-  fromDateKey: string,
+  _fromDateKey: string,
   onUpdate: (bookings: BookingRecordDoc[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  const dateKeys = getBookingDates(7).map((d) => d.dateKey);
   const q = query(
     collection(db, BOOKINGS_COLLECTION),
-    where('dateKey', '>=', fromDateKey),
+    where('dateKey', 'in', dateKeys),
+    where('stationId', 'in', ['station-1', 'station-2']),
     limit(150)
   );
   return onSnapshot(

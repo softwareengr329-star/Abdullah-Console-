@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -18,7 +18,15 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useApp } from '../hooks/useAppState';
+import {
+  formatReadableDate,
+  formatSlotRange,
+  subscribeUpcomingBookings,
+  updateBookingStatusAtomic,
+  type BookingRecordDoc,
+} from '../services/bookings';
 import type { GameSession, PackageMinutes, PlayerType, QueueItem, Station, StationId } from '../types';
 import {
   deriveSessionMetrics,
@@ -46,6 +54,7 @@ interface DashboardProps {
     minutesLeft: number;
     nextCustomer: QueueItem | null;
   }) => void;
+  onShareBookingWhatsApp: (booking: BookingRecordDoc) => void;
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -57,6 +66,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenEnd,
   onOpenSessionDetail,
   onOpenTenMinReminder,
+  onShareBookingWhatsApp,
 }) => {
   const {
     data,
@@ -65,6 +75,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setActivePage,
     lockApp,
     toggleMaintenance,
+    startSession,
     pauseSession,
     resumeSession,
     addQueueItem,
@@ -75,6 +86,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     dismissBackupReminder,
     exportBackupJson,
     pendingTotalPkr,
+    showToast,
   } = useApp();
 
   const [showQueueForm, setShowQueueForm] = useState(false);
@@ -85,9 +97,62 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [qStation, setQStation] = useState<StationId | 'any'>('any');
   const [qNotes, setQNotes] = useState('');
   const [dismissedTenMinIds, setDismissedTenMinIds] = useState<Record<string, boolean>>({});
+  const [onlineBookings, setOnlineBookings] = useState<BookingRecordDoc[]>([]);
+  const [cancelBookingTarget, setCancelBookingTarget] = useState<BookingRecordDoc | null>(null);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
   const p = data.settings.currencyPrefix;
   const todayKey = todayDateKey();
+
+  // Real-time online bookings displayed directly inside the Waiting List
+  useEffect(() => {
+    const unsub = subscribeUpcomingBookings(
+      todayKey,
+      (list) => {
+        setOnlineBookings(list.filter((b) => b.status === 'confirmed'));
+      },
+      () => {
+        // Offline or transient error — keep UI smooth
+      }
+    );
+    return () => unsub();
+  }, [todayKey]);
+
+  const handleStartFromBooking = async (b: BookingRecordDoc) => {
+    setBusyBookingId(b.id);
+    try {
+      const pkg: PackageMinutes = b.durationMinutes === 30 ? 30 : 60;
+      const created = await startSession({
+        stationId: b.stationId,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        playerType: b.playerType,
+        packageMinutes: pkg,
+        notes: `${b.notes ? `${b.notes} · ` : ''}Booked ${formatSlotRange(b.startMinutes, b.endMinutes)}`,
+      });
+      if (!created) return;
+      await updateBookingStatusAtomic(b, 'started');
+      showToast(`${b.stationName} timer ${b.customerName} ke liye start ho gaya!`, 'success');
+    } catch {
+      showToast('Booking status update nahi ho saka.', 'error');
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
+
+  const handleConfirmCancelBooking = async () => {
+    if (!cancelBookingTarget) return;
+    setBusyBookingId(cancelBookingTarget.id);
+    try {
+      await updateBookingStatusAtomic(cancelBookingTarget, 'cancelled');
+      showToast('Booking cancel ho gayi — slot dobara free ho gaya!', 'success');
+    } catch {
+      showToast('Cancel nahi ho saka. Internet check karein.', 'error');
+    } finally {
+      setBusyBookingId(null);
+      setCancelBookingTarget(null);
+    }
+  };
 
   const tenMinEndingAlerts = useMemo(() => {
     const list: Array<{ session: GameSession; minutesLeft: number; nextCustomer: QueueItem | null }> = [];
@@ -606,9 +671,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <h2 className="text-base font-display font-semibold text-slate-900 dark:text-white">
                 Waiting List
               </h2>
-              {data.queue.length > 0 && (
+              {(data.queue.length > 0 || onlineBookings.length > 0) && (
                 <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                  ({data.queue.length})
+                  ({data.queue.length + onlineBookings.length})
                 </span>
               )}
             </div>
@@ -690,10 +755,105 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </form>
           )}
 
+          {/* Live Online Bookings & Pre-Bookings right inside Waiting List */}
+          {onlineBookings.length > 0 && (
+            <div className="mb-4 pb-3 border-b border-slate-200 dark:border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                  <CalendarCheck2 className="w-3.5 h-3.5" />
+                  Online Bookings ({onlineBookings.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('bookings')}
+                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  View All
+                </button>
+              </div>
+              {onlineBookings.map((b) => {
+                const isBusy = busyBookingId === b.id;
+                const timeRange = formatSlotRange(b.startMinutes, b.endMinutes);
+                const dateLabel = formatReadableDate(b.dateKey, 'roman');
+                return (
+                  <div
+                    key={b.id}
+                    className="rounded-xl bg-blue-600/[0.07] dark:bg-blue-500/[0.09] border border-blue-500/25 p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                          {b.customerName}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          {b.customerPhone}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-blue-600 text-white shrink-0">
+                        {b.stationName}
+                      </span>
+                    </div>
+                    <div className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        {dateLabel}
+                      </span>
+                      <span>·</span>
+                      <span className="font-bold text-blue-700 dark:text-blue-300">{timeRange}</span>
+                      <span>·</span>
+                      <span>
+                        {b.playerType} · {b.durationMinutes}m · {formatCurrency(b.estimatedPrice, b.currencyPrefix)}
+                      </span>
+                    </div>
+                    {b.notes && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        Note: {b.notes}
+                      </p>
+                    )}
+                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onShareBookingWhatsApp(b)}
+                        className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleStartFromBooking(b)}
+                        className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Start
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setCancelBookingTarget(b)}
+                        className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-red-600/12 hover:bg-red-600/20 text-red-600 dark:text-red-400 text-[11px] font-semibold transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {data.queue.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-              Waiting list is empty.
-            </p>
+            onlineBookings.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                Waiting list is empty.
+              </p>
+            ) : (
+              <p className="py-2 text-center text-xs text-slate-400">
+                No walk-in queue customers.
+              </p>
+            )
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-white/[0.06]">
               {data.queue.map((item) => {
@@ -808,6 +968,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(cancelBookingTarget)}
+        title="Booking Cancel Karein?"
+        description={
+          cancelBookingTarget
+            ? `${cancelBookingTarget.customerName} (${cancelBookingTarget.stationName}, ${formatSlotRange(cancelBookingTarget.startMinutes, cancelBookingTarget.endMinutes)}) ki booking cancel ho jaye gi aur yeh slot dobara sab ke liye free ho jaye ga.`
+            : ''
+        }
+        confirmLabel="Haan, Cancel Karein"
+        destructive
+        onCancel={() => setCancelBookingTarget(null)}
+        onConfirm={handleConfirmCancelBooking}
+      />
     </div>
   );
 };
