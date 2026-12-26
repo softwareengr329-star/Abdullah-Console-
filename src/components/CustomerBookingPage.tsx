@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   Calendar,
   Check,
   CheckCircle2,
@@ -38,6 +39,7 @@ import {
   buildWhatsAppUrl,
   copyTextSafely,
 } from '../utils/whatsapp';
+import { downloadBookingCalendarIcs } from '../utils/notifications';
 
 type Lang = 'roman' | 'en';
 
@@ -87,6 +89,8 @@ const COPY = {
     oneP: '1 Player (1P)',
     twoP: '2 Players (2P)',
     myLastBooking: 'Meri Pichli Booking Dekhein',
+    addCalendarBtn: 'Phone Reminder Set Karein (15m pehle alarm)',
+    addCalendarHint: 'Android & iPhone calendar mein auto alert save ho jaye ga.',
   },
   en: {
     subtitle: 'Live PS5 Availability & Online Booking',
@@ -133,6 +137,8 @@ const COPY = {
     oneP: '1 Player (1P)',
     twoP: '2 Players (2P)',
     myLastBooking: 'View My Last Booking',
+    addCalendarBtn: 'Add Phone Reminder (15m before alarm)',
+    addCalendarHint: 'Saves a native alert in Android & iPhone calendar.',
   },
 };
 
@@ -517,6 +523,29 @@ export const CustomerBookingPage: React.FC = () => {
                 {t.waBtn}
               </a>
             )}
+
+            <button
+              type="button"
+              onClick={() =>
+                downloadBookingCalendarIcs({
+                  bookingId: confirmed.id,
+                  clubName: confirmed.clubName,
+                  stationName: confirmed.stationName,
+                  customerName: confirmed.customerName,
+                  dateKey: confirmed.dateKey,
+                  startMinutes: confirmed.startMinutes,
+                  endMinutes: confirmed.endMinutes,
+                  estimatedPriceText: priceText,
+                  playerType: confirmed.playerType,
+                  reminderMinutesBefore: 15,
+                })
+              }
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/35 text-blue-200 text-xs font-semibold transition-colors"
+            >
+              <Bell className="w-4 h-4 shrink-0" />
+              {t.addCalendarBtn}
+            </button>
+            <p className="text-[11px] text-slate-400 -mt-2">{t.addCalendarHint}</p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

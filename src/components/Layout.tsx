@@ -21,6 +21,7 @@ import {
 import { useApp } from '../hooks/useAppState';
 import type { AppPage } from '../types';
 import { formatCurrency } from '../utils/billing';
+import { NotificationCenter } from './NotificationCenter';
 
 interface NavEntry {
   id: AppPage | 'lock';
@@ -206,6 +207,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <NotificationCenter />
               <button
                 type="button"
                 onClick={lockApp}

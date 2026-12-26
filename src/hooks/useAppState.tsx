@@ -40,7 +40,7 @@ import {
   getSessionRemaining,
 } from '../utils/billing';
 import { generateId } from '../utils/id';
-import { sendLocalNotification } from '../utils/notifications';
+import { loadReminderPrefs, playReminderChime, sendLocalNotification } from '../utils/notifications';
 import { generateSaltHex, hashPinWithSalt, verifyPin } from '../utils/security';
 import { getStationLivePayload, syncClubLiveStatus } from '../services/bookings';
 
@@ -316,6 +316,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Target time & 10-minute remaining local browser notifications (graceful, runs once per session)
   useEffect(() => {
     if (!data) return;
+    const sessionAlertsOn = loadReminderPrefs().sessionAlerts;
+    if (!sessionAlertsOn) return;
     for (const sess of data.sessions) {
       if (sess.status !== 'running') continue;
       const metrics = deriveSessionMetrics(sess, nowMillis);
@@ -337,29 +339,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev
         );
         putItem('sessions', updated).catch(() => {});
-        try {
-          const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-          if (AudioCtx) {
-            const ctx = new AudioCtx();
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.value = 880;
-            gain.gain.value = 0.06;
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.18);
-          }
-        } catch {
-          // Audio blocked or unsupported on iOS Safari before user gesture
-        }
+        playReminderChime('warning');
         const minsLeft = Math.max(1, Math.ceil(metrics.remainingSeconds / 60));
         showToast(`${sess.stationNameSnapshot}: ~${minsLeft} min left — remind next customer!`, 'info');
         if (data.settings.notificationsEnabled) {
           sendLocalNotification(
             `${sess.stationNameSnapshot} — ${minsLeft}m Left`,
-            `${sess.customerNameSnapshot}'s session is ending soon.`
+            `${sess.customerNameSnapshot}'s session is ending soon.`,
+            `sess-10m-${sess.id}`
           );
         }
       }
@@ -375,10 +362,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev
         );
         putItem('sessions', updated).catch(() => {});
+        playReminderChime('warning');
+        showToast(`${sess.stationNameSnapshot}: ${sess.customerNameSnapshot} ka time poora ho gaya!`, 'info');
         if (data.settings.notificationsEnabled) {
           sendLocalNotification(
             `${sess.stationNameSnapshot} Time Completed`,
-            `${sess.customerNameSnapshot} reached ${sess.targetMinutes} minutes.`
+            `${sess.customerNameSnapshot} reached ${sess.targetMinutes} minutes.`,
+            `sess-done-${sess.id}`
           );
         }
       }

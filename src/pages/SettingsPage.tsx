@@ -26,7 +26,10 @@ import { formatDateTime } from '../utils/billing';
 import {
   getNotificationPermission,
   isNotificationSupported,
+  loadReminderPrefs,
   requestNotificationPermission,
+  saveReminderPrefs,
+  type ReminderPreferences,
 } from '../utils/notifications';
 import {
   decryptBackupJson,
@@ -103,7 +106,14 @@ export const SettingsPage: React.FC = () => {
   const [encryptedBackupRaw, setEncryptedBackupRaw] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() => loadReminderPrefs());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const toggleReminderPref = (key: keyof ReminderPreferences) => {
+    const next: ReminderPreferences = { ...reminderPrefs, [key]: !reminderPrefs[key] };
+    setReminderPrefs(next);
+    saveReminderPrefs(next);
+  };
 
   useEffect(() => {
     if (!isOwner) return;
@@ -390,6 +400,42 @@ export const SettingsPage: React.FC = () => {
               <Bell className="w-3.5 h-3.5" />
               {data.settings.notificationsEnabled ? 'Enabled' : 'Enable'}
             </button>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] space-y-2">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              Smart Reminders (Bell &amp; Alerts)
+            </p>
+            <div className="divide-y divide-slate-200/70 dark:divide-white/[0.05]">
+              {(
+                [
+                  { key: 'sessionAlerts', label: 'Session 10m & Time Complete' },
+                  { key: 'bookingAlerts', label: 'New & Upcoming Online Bookings (15m before)' },
+                  { key: 'pendingAlerts', label: 'Pending Bills (Udhaar) Reminder' },
+                  { key: 'gallaAlerts', label: 'Daily Closing (Galla) after 9 PM' },
+                  ...(isOwner ? [{ key: 'backupAlerts' as const, label: 'Weekly Backup Safety (Owner)' }] : []),
+                ] as Array<{ key: keyof ReminderPreferences; label: string }>
+              ).map((item) => {
+                const enabled = reminderPrefs[item.key];
+                return (
+                  <div key={item.key} className="py-2 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-600 dark:text-slate-300">{item.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleReminderPref(item.key)}
+                      aria-pressed={enabled}
+                      className={`min-w-[54px] min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        enabled
+                          ? 'bg-blue-600/15 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                          : 'bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {enabled ? 'On' : 'Off'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 
