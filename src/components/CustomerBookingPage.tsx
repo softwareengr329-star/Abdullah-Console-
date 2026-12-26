@@ -50,100 +50,96 @@ type Lang = 'roman' | 'en';
 
 const COPY = {
   roman: {
-    subtitle: 'Live PS5 Availability aur Online Booking',
-    liveNow: 'Abhi Ka Status (Live)',
-    available: 'Khali Hai',
-    running: 'Chal Raha Hai',
-    paused: 'Ruka Hua Hai',
-    maintenance: 'Band / Maintenance',
-    freeApprox: 'Takreeban free:',
-    chooseDay: '1. Din Select Karein (Aaj / Pre-Book)',
-    chooseStation: '2. Console Select Karein',
-    chooseDuration: '3. Kitna Time Khelna Hai?',
-    choosePlayers: '4. Players',
-    chooseTime: '5. Shuru Hone Ka Time Select Karein',
-    bookedTimesLabel: 'Is din booked times:',
-    noBookedYet: 'Is din abhi koi booking nahi — sab slots khali hain!',
-    slotBooked: 'Booked',
-    slotPassed: 'Guzar Gaya',
-    slotBusyNow: 'Abhi Busy',
-    selectedRange: 'Aap ka slot:',
-    yourDetails: '6. Aap Ki Details',
-    nameLabel: 'Aap ka Naam',
-    namePlaceholder: 'Maslan: Ali Raza',
-    phoneLabel: 'WhatsApp Number',
-    phonePlaceholder: '0300-1234567',
-    notesLabel: 'Game / Note (Optional)',
-    notesPlaceholder: 'Maslan: FC 25, Tekken 8',
-    estBill: 'Andaazan Bill:',
-    confirmBtn: 'Booking Confirm Karein',
-    bookingBtnBusy: 'Book ho raha hai...',
-    confirmedTitle: 'Booking Confirm Ho Gayi!',
-    confirmedDesc: 'Aap ka slot lock ho gaya hai. Meharbani farma kar time se 5 minute pehle tashreef le aayein.',
-    waBtn: 'Apne WhatsApp Par Confirmation Save Karein',
-    copyBtn: 'Details Copy Karein',
-    copied: 'Copy Ho Gaya',
-    bookAnother: 'Ek Aur Slot Book Karein',
-    errName: 'Apna naam zaroor likhein.',
-    errPhone: 'Sahi WhatsApp number likhein.',
-    errSlot: 'Pehle koi khali time slot select karein.',
-    errTaken: 'Afsoos! Yeh time slot abhi kisi aur ne book kar liya. Koi aur time select karein.',
-    errGeneric: 'Booking nahi ho saki. Internet check kar ke dubara try karein.',
-    offlineWait: 'Live status load ho raha hai...',
-    firstComeNote: 'Pehle aayein, pehle paayein — booked time kisi aur ko nahi mil sakta.',
-    oneP: '1 Player (1P)',
-    twoP: '2 Players (2P)',
-    myLastBooking: 'Meri Pichli Booking Dekhein',
-    addCalendarBtn: 'Phone Reminder Set Karein (15m pehle alarm)',
-    addCalendarHint: 'Android & iPhone calendar mein auto alert save ho jaye ga.',
-  },
-  en: {
-    subtitle: 'Live PS5 Availability & Online Booking',
-    liveNow: 'Live Station Status',
-    available: 'Available',
-    running: 'Running Now',
+    subtitle: 'PS5 Live Booking',
+    liveNow: 'Live Status',
+    available: 'Khali',
+    running: 'Running',
     paused: 'Paused',
     maintenance: 'Maintenance',
-    freeApprox: 'Free approx:',
-    chooseDay: '1. Select Date (Today / Pre-Book)',
-    chooseStation: '2. Select Console',
-    chooseDuration: '3. Select Duration',
+    freeApprox: 'Free:',
+    chooseDay: '1. Din',
+    chooseStation: '2. Console',
+    chooseDuration: '3. Time',
     choosePlayers: '4. Players',
-    chooseTime: '5. Select Start Time',
-    bookedTimesLabel: 'Booked slots on this day:',
-    noBookedYet: 'No bookings yet — all slots are open!',
+    chooseTime: '5. Slot',
+    bookedTimesLabel: 'Booked:',
+    noBookedYet: 'Sab slots khali hain',
     slotBooked: 'Booked',
     slotPassed: 'Past',
-    slotBusyNow: 'Busy Now',
-    selectedRange: 'Your slot:',
-    yourDetails: '6. Your Details',
-    nameLabel: 'Your Name',
-    namePlaceholder: 'e.g. Ali Raza',
+    slotBusyNow: 'Busy',
+    selectedRange: 'Selected:',
+    yourDetails: '6. Details',
+    nameLabel: 'Naam',
+    namePlaceholder: 'Ali Raza',
     phoneLabel: 'WhatsApp Number',
     phonePlaceholder: '0300-1234567',
-    notesLabel: 'Game / Note (Optional)',
-    notesPlaceholder: 'e.g. FC 25, Tekken 8',
-    estBill: 'Estimated Bill:',
-    confirmBtn: 'Confirm Booking',
+    notesLabel: 'Note',
+    notesPlaceholder: 'Game / Note (optional)',
+    estBill: 'Bill:',
+    confirmBtn: 'Book Now',
     bookingBtnBusy: 'Booking...',
     confirmedTitle: 'Booking Confirmed!',
-    confirmedDesc: 'Your slot is locked. Please arrive 5 minutes before your booked time.',
-    waBtn: 'Save Confirmation on WhatsApp',
-    copyBtn: 'Copy Details',
+    confirmedDesc: 'Time se 5 min pehle aa jayein.',
+    waBtn: 'Save on WhatsApp',
+    copyBtn: 'Copy',
     copied: 'Copied',
-    bookAnother: 'Book Another Slot',
-    errName: 'Please enter your name.',
-    errPhone: 'Please enter a valid WhatsApp number.',
-    errSlot: 'Please pick an available start time first.',
-    errTaken: 'Sorry! Someone just booked this slot. Please pick another time.',
-    errGeneric: 'Could not complete booking. Check your internet and try again.',
-    offlineWait: 'Loading live availability...',
-    firstComeNote: 'First come, first served — booked slots are locked instantly.',
-    oneP: '1 Player (1P)',
-    twoP: '2 Players (2P)',
-    myLastBooking: 'View My Last Booking',
-    addCalendarBtn: 'Add Phone Reminder (15m before alarm)',
-    addCalendarHint: 'Saves a native alert in Android & iPhone calendar.',
+    bookAnother: 'Book Another',
+    errName: 'Naam likhein.',
+    errPhone: 'Sahi WhatsApp number likhein.',
+    errSlot: 'Pehle time slot select karein.',
+    errTaken: 'Yeh slot book ho chuka hai. Doosra choose karein.',
+    errGeneric: 'Booking nahi ho saki. Dobara try karein.',
+    offlineWait: 'Loading...',
+    oneP: '1 Player',
+    twoP: '2 Players',
+    myLastBooking: 'Pichli Booking',
+    addCalendarBtn: 'Reminder (15m before)',
+  },
+  en: {
+    subtitle: 'PS5 Live Booking',
+    liveNow: 'Live Status',
+    available: 'Available',
+    running: 'Running',
+    paused: 'Paused',
+    maintenance: 'Maintenance',
+    freeApprox: 'Free:',
+    chooseDay: '1. Date',
+    chooseStation: '2. Console',
+    chooseDuration: '3. Duration',
+    choosePlayers: '4. Players',
+    chooseTime: '5. Start Time',
+    bookedTimesLabel: 'Booked:',
+    noBookedYet: 'All slots open',
+    slotBooked: 'Booked',
+    slotPassed: 'Past',
+    slotBusyNow: 'Busy',
+    selectedRange: 'Selected:',
+    yourDetails: '6. Details',
+    nameLabel: 'Name',
+    namePlaceholder: 'Ali Raza',
+    phoneLabel: 'WhatsApp Number',
+    phonePlaceholder: '0300-1234567',
+    notesLabel: 'Note',
+    notesPlaceholder: 'Game / Note (optional)',
+    estBill: 'Bill:',
+    confirmBtn: 'Book Now',
+    bookingBtnBusy: 'Booking...',
+    confirmedTitle: 'Booking Confirmed!',
+    confirmedDesc: 'Please arrive 5 mins early.',
+    waBtn: 'Save on WhatsApp',
+    copyBtn: 'Copy',
+    copied: 'Copied',
+    bookAnother: 'Book Another',
+    errName: 'Enter your name.',
+    errPhone: 'Enter a valid WhatsApp number.',
+    errSlot: 'Select a time slot first.',
+    errTaken: 'Slot already taken. Pick another.',
+    errGeneric: 'Booking failed. Try again.',
+    offlineWait: 'Loading...',
+    oneP: '1 Player',
+    twoP: '2 Players',
+    myLastBooking: 'Last Booking',
+    addCalendarBtn: 'Reminder (15m before)',
   },
 };
 
@@ -640,7 +636,6 @@ export const CustomerBookingPage: React.FC = () => {
               <Bell className="w-4 h-4 shrink-0" />
               {t.addCalendarBtn}
             </button>
-            <p className="text-[11px] text-slate-400 -mt-2">{t.addCalendarHint}</p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -768,12 +763,12 @@ export const CustomerBookingPage: React.FC = () => {
                 <ShieldCheck className="w-7 h-7 text-emerald-400" />
               </div>
               <h2 className="text-xl font-display font-bold text-white">
-                {lang === 'roman' ? 'Booking App Integrate Karein' : 'Integrate Booking Portal'}
+                {lang === 'roman' ? 'Connect Owner Key' : 'Connect Owner Key'}
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-slate-400">
                 {lang === 'roman'
-                  ? 'Link share karne se pehle Abdullah apni Encrypted Key aur passcode sirf ek dafa yahan lagaye. Uske baad yeh option hamesha ke liye khatam ho jaye ga aur saari bookings sirf Abdullah aur us ke bhai ke paas encrypted jayen gi.'
-                  : 'Connect Abdullah’s Encrypted Key file and passcode once before sharing this link. After integration, this setup screen disappears permanently and all bookings encrypt directly to Abdullah and his brother.'}
+                  ? 'One-time setup — key file aur passcode lagayein.'
+                  : 'One-time setup — upload key file & passcode.'}
               </p>
             </div>
 
@@ -850,16 +845,10 @@ export const CustomerBookingPage: React.FC = () => {
               ) : (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  {lang === 'roman' ? 'Integrate Booking Portal (1-Time)' : 'Integrate Booking Portal'}
+                  {lang === 'roman' ? 'Integrate Now' : 'Integrate Now'}
                 </>
               )}
             </button>
-
-            <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-              {lang === 'roman'
-                ? 'Private key is page par save nahi hoti — sirf public encryption lock permanently save hota hai.'
-                : 'Your private key is never saved on this public page — only the public encryption lock is stored permanently.'}
-            </p>
           </form>
         </div>
       </div>
@@ -874,8 +863,8 @@ export const CustomerBookingPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>
               {lang === 'roman'
-                ? 'Integration complete & permanently locked! Yeh setup screen ab dubara kabhi show nahi hogi — ab aap booking link share kar sakte hain.'
-                : 'Integration complete and permanently locked! The setup screen will never appear again — you can share this booking link now.'}
+                ? 'Integration done & locked! Ab link share kar sakte hain.'
+                : 'Integration locked! Ready to share.'}
             </span>
           </div>
         )}
@@ -945,14 +934,6 @@ export const CustomerBookingPage: React.FC = () => {
             {renderLiveStatusCard('station-1')}
             {renderLiveStatusCard('station-2')}
           </div>
-          <p className="text-[11px] text-slate-400 text-center">{t.firstComeNote}</p>
-          {meta.e2eeKeyId && (
-            <p className="text-[11px] text-emerald-400/90 text-center">
-              {lang === 'roman'
-                ? 'Private Booking — aap ka naam aur number sirf club owner ko show hoga.'
-                : 'Private Booking — your name and phone are encrypted for the club owners only.'}
-            </p>
-          )}
         </section>
 
         <form onSubmit={handleSubmit} className="rounded-3xl bg-[#0D111C] border border-white/10 p-4 sm:p-5 space-y-5 shadow-2xl">
@@ -1177,7 +1158,7 @@ export const CustomerBookingPage: React.FC = () => {
                 setCustomerName(e.target.value);
                 setErrorText('');
               }}
-              placeholder={`${t.nameLabel} * (${t.namePlaceholder})`}
+              placeholder={`${t.nameLabel} *`}
               className="w-full min-h-[46px] rounded-xl bg-[#07090F] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/60"
             />
             <input
@@ -1188,7 +1169,7 @@ export const CustomerBookingPage: React.FC = () => {
                 setCustomerPhone(e.target.value);
                 setErrorText('');
               }}
-              placeholder={`${t.phoneLabel} * (${t.phonePlaceholder})`}
+              placeholder={`${t.phoneLabel} *`}
               className="w-full min-h-[46px] rounded-xl bg-[#07090F] border border-white/10 px-3.5 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-blue-500/60"
             />
             <input
