@@ -40,7 +40,11 @@ import {
   isEncryptedBackupText,
 } from '../utils/e2ee';
 import { buildBackupPayload } from '../db/indexedDb';
-import { syncClubLiveStatus } from '../services/bookings';
+import {
+  subscribeClubVaultStatus,
+  syncClubLiveStatus,
+  type ClubVaultStatus,
+} from '../services/bookings';
 import { copyTextSafely } from '../utils/whatsapp';
 
 const AUTO_LOCK_OPTIONS: Array<{ value: AutoLockOption; label: string }> = [
@@ -106,8 +110,21 @@ export const SettingsPage: React.FC = () => {
   const [encryptedBackupRaw, setEncryptedBackupRaw] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
+  const [vaultStatus, setVaultStatus] = useState<ClubVaultStatus>({
+    loading: true,
+    serverKeyId: null,
+    localKeyId: null,
+    authorized: false,
+  });
+  const [confirmClaimOpen, setConfirmClaimOpen] = useState(false);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() => loadReminderPrefs());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    const unsub = subscribeClubVaultStatus((status) => setVaultStatus(status));
+    return () => unsub();
+  }, [isOwner]);
 
   const toggleReminderPref = (key: keyof ReminderPreferences) => {
     const next: ReminderPreferences = { ...reminderPrefs, [key]: !reminderPrefs[key] };
@@ -795,13 +812,23 @@ export const SettingsPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
                   Online bookings aur QR check-ins ke naam, phone aur notes customer ke phone par hi encrypt ho kar cloud mein save hote hain.
-                  Sirf Abdullah aur us ke bhai (jinke paas yeh private key hogi) unko read kar sakte hain — developer bhi nahi dekh sakta.
+                  Sirf Abdullah aur us ke bhai (jinke paas yeh Master Key hogi) bookings dekh sakte hain — kisi aur device ya developer ko show nahi hongi.
                 </p>
-                {e2eeKeyId && (
-                  <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 mt-1.5">
-                    Active Key ID: {e2eeKeyId}
+                <div className="mt-2 space-y-1 text-xs font-mono">
+                  <p className={vaultStatus.authorized ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-400 font-semibold'}>
+                    {vaultStatus.loading
+                      ? 'Checking pairing status...'
+                      : vaultStatus.authorized
+                        ? 'Status: Paired & Active (Bookings Visible)'
+                        : 'Status: Not Paired (Bookings Hidden on This Device)'}
                   </p>
-                )}
+                  {e2eeKeyId && (
+                    <p className="text-slate-600 dark:text-slate-300">
+                      This Device Key: {e2eeKeyId}
+                      {vaultStatus.serverKeyId ? ` · Club Master: ${vaultStatus.serverKeyId}` : ''}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
@@ -830,10 +857,41 @@ export const SettingsPage: React.FC = () => {
                 <Upload className="w-4 h-4" />
                 Import Key
               </button>
+              {!vaultStatus.loading && !vaultStatus.authorized && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClaimOpen(true)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Set as Main Owner Key
+                </button>
+              )}
             </div>
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={confirmClaimOpen}
+        title="Set This Device as Main Owner Key?"
+        description="Sirf Abdullah ke main phone par yeh dabayein! Is se club ki Master Encryption Key is device se lock ho jaye gi. Phir Export Key (Brother) se wohi key bhai ke phone mein import kar dein — uske ilawa kisi aur device par koi booking show nahi hogi."
+        confirmLabel="Lock This Key"
+        onCancel={() => setConfirmClaimOpen(false)}
+        onConfirm={async () => {
+          setConfirmClaimOpen(false);
+          try {
+            const kp = await ensureOwnerKeypair();
+            setE2eeKeyId(kp.keyId);
+            await syncClubLiveStatus(data.settings, data.stations, data.sessions, {
+              forcePublishKey: true,
+            });
+            showToast(`Club Master Key lock ho gayi (${kp.keyId})! Ab Export Key se bhai ke phone mein share karein.`, 'success');
+          } catch {
+            showToast('Key lock nahi ho saki — internet check karein.', 'error');
+          }
+        }}
+      />
 
       {/* Owner-Only Full System Reset */}
       {isOwner && (

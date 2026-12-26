@@ -650,6 +650,13 @@ export const CustomerBookingPage: React.FC = () => {
             {renderLiveStatusCard('station-2')}
           </div>
           <p className="text-[11px] text-slate-400 text-center">{t.firstComeNote}</p>
+          {meta.e2eeKeyId && (
+            <p className="text-[11px] text-emerald-400/90 text-center">
+              {lang === 'roman'
+                ? 'Private Booking — aap ka naam aur number sirf club owner ko show hoga.'
+                : 'Private Booking — your name and phone are encrypted for the club owners only.'}
+            </p>
+          )}
         </section>
 
         <form onSubmit={handleSubmit} className="rounded-3xl bg-[#0D111C] border border-white/10 p-4 sm:p-5 space-y-5 shadow-2xl">

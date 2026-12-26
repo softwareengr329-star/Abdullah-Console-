@@ -104,6 +104,13 @@ function readStoredKeypair(): StoredKeypair | null {
 
 function writeStoredKeypair(kp: StoredKeypair): void {
   localStorage.setItem(KEYPAIR_STORAGE_KEY, JSON.stringify(kp));
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ac-e2ee-key-changed', { detail: { keyId: kp.keyId } }));
+    }
+  } catch {
+    // Ignore in non-browser environments
+  }
 }
 
 let ensurePromise: Promise<StoredKeypair> | null = null;

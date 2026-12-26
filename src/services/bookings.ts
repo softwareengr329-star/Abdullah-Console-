@@ -270,32 +270,107 @@ export function getStationLivePayload(
   };
 }
 
+export interface SyncLiveStatusOptions {
+  /** Only set true when the Owner explicitly clicks "Set This Device as Main Owner Key" in Settings. */
+  forcePublishKey?: boolean;
+}
+
+export interface ClubVaultStatus {
+  loading: boolean;
+  serverKeyId: string | null;
+  localKeyId: string | null;
+  authorized: boolean;
+}
+
 export async function syncClubLiveStatus(
   settings: AppSettings,
   stations: Station[],
-  sessions: GameSession[]
+  sessions: GameSession[],
+  options?: SyncLiveStatusOptions
 ): Promise<void> {
   void testFirestoreConnection();
   const payload = getStationLivePayload(settings, stations, sessions);
-  let pubInfo = getCachedOwnerPublicKey();
-  if (!pubInfo) {
-    try {
-      const kp = await ensureOwnerKeypair();
-      pubInfo = { keyId: kp.keyId, publicJwk: kp.publicJwk };
-    } catch {
-      // Fallback safely if crypto unavailable
-    }
-  }
   const path = `${CLUB_META_COLLECTION}/${LIVE_STATUS_ID}`;
+  const forcePublish = options?.forcePublishKey === true;
+
+  let keyToWrite: { keyId: string; publicJwk: PublicKeyJwk } | null = null;
+
   try {
+    if (forcePublish) {
+      const kp = await ensureOwnerKeypair();
+      keyToWrite = { keyId: kp.keyId, publicJwk: kp.publicJwk };
+    } else {
+      // Read existing server key first so an unpaired/other browser can NEVER hijack the club's Master Key
+      const existingSnap = await getDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID));
+      const existing = existingSnap.exists() ? (existingSnap.data() as ClubLiveStatusDoc) : null;
+      const localPub = getCachedOwnerPublicKey();
+
+      if (existing?.e2eeKeyId && existing?.e2eePublicJwk) {
+        // Preserve the locked Master Key already on the server (even if this device does not hold it)
+        keyToWrite = { keyId: existing.e2eeKeyId, publicJwk: existing.e2eePublicJwk };
+      } else if (localPub) {
+        keyToWrite = localPub;
+      } else {
+        // Only generate the very first key when the club has NO key locked yet
+        try {
+          const kp = await ensureOwnerKeypair();
+          keyToWrite = { keyId: kp.keyId, publicJwk: kp.publicJwk };
+        } catch {
+          // Ignore if crypto API unavailable
+        }
+      }
+    }
+
     await setDoc(doc(db, CLUB_META_COLLECTION, LIVE_STATUS_ID), {
       ...payload,
-      ...(pubInfo ? { e2eeKeyId: pubInfo.keyId, e2eePublicJwk: pubInfo.publicJwk } : {}),
+      ...(keyToWrite ? { e2eeKeyId: keyToWrite.keyId, e2eePublicJwk: keyToWrite.publicJwk } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export function subscribeClubVaultStatus(
+  onUpdate: (status: ClubVaultStatus) => void
+): Unsubscribe {
+  let latestServerKeyId: string | null = null;
+  let loaded = false;
+
+  const emit = () => {
+    const localKeyId = getCachedOwnerPublicKey()?.keyId ?? null;
+    const authorized = Boolean(latestServerKeyId && localKeyId && latestServerKeyId === localKeyId);
+    onUpdate({
+      loading: !loaded,
+      serverKeyId: latestServerKeyId,
+      localKeyId,
+      authorized,
+    });
+  };
+
+  const unsubMeta = subscribeClubLiveStatus(
+    (meta) => {
+      latestServerKeyId = meta?.e2eeKeyId ?? null;
+      loaded = true;
+      emit();
+    },
+    () => {
+      loaded = true;
+      emit();
+    }
+  );
+
+  const onKeyChanged = () => emit();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('ac-e2ee-key-changed', onKeyChanged);
+  }
+
+  return () => {
+    unsubMeta();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('ac-e2ee-key-changed', onKeyChanged);
+    }
+  };
 }
 
 export function subscribeClubLiveStatus(
@@ -516,35 +591,68 @@ export function subscribeUpcomingBookings(
   onUpdate: (bookings: BookingRecordDoc[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  const dateKeys = getBookingDates(7).map((d) => d.dateKey);
-  const q = query(
-    collection(db, BOOKINGS_COLLECTION),
-    where('dateKey', 'in', dateKeys),
-    where('stationId', 'in', ['station-1', 'station-2']),
-    limit(150)
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const rawList = snap.docs
-        .map((d) => d.data() as BookingRecordDoc)
-        .sort((a, b) => {
-          if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
-          return a.startMinutes - b.startMinutes;
-        });
-      void Promise.all(rawList.map((r) => decryptBookingRecord(r))).then((decryptedList) => {
-        onUpdate(decryptedList);
-      });
-    },
-    (err) => {
-      onError?.(err);
-      try {
-        handleFirestoreError(err, OperationType.LIST, BOOKINGS_COLLECTION);
-      } catch {
-        // Forwarded to callback
-      }
+  let activeBookingsUnsub: Unsubscribe | null = null;
+  let disposed = false;
+
+  const stopBookingsListener = () => {
+    if (activeBookingsUnsub) {
+      activeBookingsUnsub();
+      activeBookingsUnsub = null;
     }
-  );
+  };
+
+  const unsubVault = subscribeClubVaultStatus((status) => {
+    if (disposed || status.loading) return;
+
+    // Strictly refuse to query or expose ANY bookings on unauthorized / unpaired devices
+    if (!status.authorized) {
+      stopBookingsListener();
+      onUpdate([]);
+      return;
+    }
+
+    if (activeBookingsUnsub) return;
+
+    const dateKeys = getBookingDates(7).map((d) => d.dateKey);
+    const q = query(
+      collection(db, BOOKINGS_COLLECTION),
+      where('dateKey', 'in', dateKeys),
+      where('stationId', 'in', ['station-1', 'station-2']),
+      limit(150)
+    );
+
+    activeBookingsUnsub = onSnapshot(
+      q,
+      (snap) => {
+        const rawList = snap.docs
+          .map((d) => d.data() as BookingRecordDoc)
+          .sort((a, b) => {
+            if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+            return a.startMinutes - b.startMinutes;
+          });
+        void Promise.all(rawList.map((r) => decryptBookingRecord(r))).then((decryptedList) => {
+          if (disposed) return;
+          // Never show rows encrypted with someone else's key
+          const readableOnly = decryptedList.filter((b) => !b.lockedForThisDevice);
+          onUpdate(readableOnly);
+        });
+      },
+      (err) => {
+        onError?.(err);
+        try {
+          handleFirestoreError(err, OperationType.LIST, BOOKINGS_COLLECTION);
+        } catch {
+          // Forwarded to callback
+        }
+      }
+    );
+  });
+
+  return () => {
+    disposed = true;
+    stopBookingsListener();
+    unsubVault();
+  };
 }
 
 export async function updateBookingStatusAtomic(

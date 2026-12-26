@@ -7,6 +7,7 @@ import {
   Download,
   Globe,
   Loader2,
+  Lock,
   MessageCircle,
   Play,
   QrCode,
@@ -19,10 +20,12 @@ import {
   formatLocalDateKeyFromDate,
   formatReadableDate,
   formatSlotRange,
+  subscribeClubVaultStatus,
   subscribeUpcomingBookings,
   syncClubLiveStatus,
   updateBookingStatusAtomic,
   type BookingRecordDoc,
+  type ClubVaultStatus,
 } from '../services/bookings';
 import type { PackageMinutes } from '../types';
 import { formatCurrency } from '../utils/billing';
@@ -43,6 +46,12 @@ export const BookingsPage: React.FC<BookingsPageProps> = ({ onShareText }) => {
   const [tab, setTab] = useState<'confirmed' | 'started' | 'cancelled'>('confirmed');
   const [bookings, setBookings] = useState<BookingRecordDoc[]>([]);
   const [loading, setLoading] = useState(true);
+  const [vault, setVault] = useState<ClubVaultStatus>({
+    loading: true,
+    serverKeyId: null,
+    localKeyId: null,
+    authorized: false,
+  });
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<BookingRecordDoc | null>(null);
@@ -76,7 +85,19 @@ export const BookingsPage: React.FC<BookingsPageProps> = ({ onShareText }) => {
     };
   }, [bookingUrl]);
 
-  // Subscribe upcoming bookings from today onwards
+  // Watch pairing status so unauthorized devices never see private bookings
+  useEffect(() => {
+    const unsubVault = subscribeClubVaultStatus((status) => {
+      setVault(status);
+      if (!status.loading && !status.authorized) {
+        setBookings([]);
+        setLoading(false);
+      }
+    });
+    return () => unsubVault();
+  }, []);
+
+  // Subscribe upcoming bookings from today onwards (only opens query when paired)
   useEffect(() => {
     const todayKey = formatLocalDateKeyFromDate(new Date());
     const unsub = subscribeUpcomingBookings(
@@ -338,10 +359,32 @@ export const BookingsPage: React.FC<BookingsPageProps> = ({ onShareText }) => {
           ))}
         </div>
 
-        {loading ? (
+        {vault.loading || loading ? (
           <div className="py-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
             <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
             <span>{isRoman ? 'Bookings load ho rahi hain...' : 'Loading bookings...'}</span>
+          </div>
+        ) : !vault.authorized ? (
+          <div className="rounded-2xl bg-amber-500/[0.06] dark:bg-amber-950/20 border border-amber-500/30 py-10 px-5 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6 text-amber-600 dark:text-amber-400" />
+            </div>
+            <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              {isRoman ? 'Private Bookings — Sirf Paired Owners Ke Liye' : 'Private Bookings Vault Locked'}
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+              {isRoman
+                ? 'Customer bookings sirf Abdullah aur us ke bhai ke paired devices par show hoti hain. Agar yeh Owner ya Bhai ka phone hai to Settings mein Encryption Vault open kar ke Key pair/import karein.'
+                : 'Bookings are strictly visible only on Abdullah and his brother’s paired devices. Open Settings to import or pair the Owner Encryption Key.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setActivePage('settings')}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition-colors"
+            >
+              <Lock className="w-4 h-4" />
+              {isRoman ? 'Settings → Encryption Vault' : 'Open Encryption Vault'}
+            </button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl bg-white dark:bg-[#0D111C] border border-slate-200 dark:border-white/[0.08] py-12 px-4 text-center text-sm text-slate-500 dark:text-slate-400">

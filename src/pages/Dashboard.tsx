@@ -23,9 +23,11 @@ import { useApp } from '../hooks/useAppState';
 import {
   formatReadableDate,
   formatSlotRange,
+  subscribeClubVaultStatus,
   subscribeUpcomingBookings,
   updateBookingStatusAtomic,
   type BookingRecordDoc,
+  type ClubVaultStatus,
 } from '../services/bookings';
 import type { GameSession, PackageMinutes, PlayerType, QueueItem, Station, StationId } from '../types';
 import {
@@ -98,13 +100,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [qNotes, setQNotes] = useState('');
   const [dismissedTenMinIds, setDismissedTenMinIds] = useState<Record<string, boolean>>({});
   const [onlineBookings, setOnlineBookings] = useState<BookingRecordDoc[]>([]);
+  const [vaultStatus, setVaultStatus] = useState<ClubVaultStatus>({
+    loading: true,
+    serverKeyId: null,
+    localKeyId: null,
+    authorized: false,
+  });
   const [cancelBookingTarget, setCancelBookingTarget] = useState<BookingRecordDoc | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
   const p = data.settings.currencyPrefix;
   const todayKey = todayDateKey();
 
-  // Real-time online bookings displayed directly inside the Waiting List
+  // Track whether this device holds Abdullah's paired Owner Key
+  useEffect(() => {
+    const unsubVault = subscribeClubVaultStatus((status) => {
+      setVaultStatus(status);
+      if (!status.loading && !status.authorized) {
+        setOnlineBookings([]);
+      }
+    });
+    return () => unsubVault();
+  }, []);
+
+  // Real-time online bookings displayed directly inside the Waiting List (paired devices only)
   useEffect(() => {
     const unsub = subscribeUpcomingBookings(
       todayKey,
@@ -753,6 +772,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 Add to Queue
               </button>
             </form>
+          )}
+
+          {/* Owner-only quiet notice when this device isn't paired with the club's Master Key */}
+          {!vaultStatus.loading && !vaultStatus.authorized && currentUser?.role === 'owner' && (
+            <div className="mb-3 rounded-xl bg-amber-500/[0.07] border border-amber-500/25 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-300">
+              <span className="truncate">Online bookings private hain (key pair nahi hai).</span>
+              <button
+                type="button"
+                onClick={() => setActivePage('settings')}
+                className="font-semibold underline whitespace-nowrap shrink-0"
+              >
+                Pair Key
+              </button>
+            </div>
           )}
 
           {/* Live Online Bookings & Pre-Bookings right inside Waiting List */}
