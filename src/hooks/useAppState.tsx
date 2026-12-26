@@ -42,7 +42,19 @@ import {
 import { generateId } from '../utils/id';
 import { loadReminderPrefs, playReminderChime, sendLocalNotification } from '../utils/notifications';
 import { generateSaltHex, hashPinWithSalt, verifyPin } from '../utils/security';
-import { getStationLivePayload, syncClubLiveStatus } from '../services/bookings';
+import {
+  getStationLivePayload,
+  subscribeClubVaultStatus,
+  syncClubLiveStatus,
+} from '../services/bookings';
+import {
+  getLocalVaultLastSyncMillis,
+  getLocalVaultVersion,
+  getVaultDeviceId,
+  pullClubVaultSnapshot,
+  pushClubVaultSnapshot,
+  subscribeClubVaultManifest,
+} from '../services/clubVault';
 
 const AUTO_LOCK_MS: Record<AutoLockOption, number | null> = {
   off: null,
@@ -159,6 +171,12 @@ export interface AppContextValue {
   applyBackupRestore: (restored: HydratedData) => Promise<void>;
   resetAllSystemData: (ownerPin: string) => Promise<boolean>;
 
+  // Encrypted Cloud Vault Sync (paired Owner devices only)
+  syncClubVaultNow: (options?: { expectedServerKeyId?: string | null; quiet?: boolean }) => Promise<boolean>;
+  cloudVaultSyncing: boolean;
+  cloudVaultLastSyncMillis: number | null;
+  cloudVaultAuthorized: boolean;
+
   // Convenience derived stats
   pendingCount: number;
   pendingTotalPkr: number;
@@ -208,6 +226,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [data, currentUserId]);
   currentUserRef.current = currentUser;
 
+  // Encrypted Club Cloud Vault sync state (strictly paired Owner/Brother devices only)
+  const [cloudVaultAuthorized, setCloudVaultAuthorized] = useState(false);
+  const [cloudVaultSyncing, setCloudVaultSyncing] = useState(false);
+  const [cloudVaultLastSyncMillis, setCloudVaultLastSyncMillis] = useState<number | null>(() =>
+    getLocalVaultLastSyncMillis()
+  );
+  const cloudVaultAuthorizedRef = useRef(false);
+  const initialManifestCheckedRef = useRef(false);
+  const lastPushedSigRef = useRef<string>('');
+  const isPullingVaultRef = useRef(false);
+  const isPushingVaultRef = useRef(false);
+  const skipNextPushRef = useRef(false);
+  cloudVaultAuthorizedRef.current = cloudVaultAuthorized;
+
+  const computeVaultSig = (d: HydratedData): string => {
+    const sMax = d.sessions.reduce((m, x) => Math.max(m, x.updatedAtMillis || 0), 0);
+    const pMax = d.payments.reduce((m, x) => Math.max(m, x.createdAtMillis || 0), 0);
+    const cMax = d.customers.reduce((m, x) => Math.max(m, x.updatedAtMillis || 0), 0);
+    const qMax = d.queue.reduce((m, x) => Math.max(m, x.addedAtMillis || 0), 0);
+    const eMax = d.expenses.reduce((m, x) => Math.max(m, x.createdAtMillis || 0), 0);
+    const gMax = d.dailyClosings.reduce((m, x) => Math.max(m, x.updatedAtMillis || 0), 0);
+    const uMax = d.users.reduce((m, x) => Math.max(m, x.createdAtMillis || 0), 0);
+    const stMax = d.stations.reduce((m, x) => Math.max(m, x.maintenance ? 1 : 0), 0);
+    return [
+      d.settings.updatedAtMillis,
+      d.sessions.length, sMax,
+      d.payments.length, pMax,
+      d.customers.length, cMax,
+      d.queue.length, qMax,
+      d.expenses.length, eMax,
+      d.dailyClosings.length, gMax,
+      d.users.length, uMax,
+      d.auditLogs.length,
+      stMax,
+    ].join('|');
+  };
+
   const showToast = useCallback((text: string, tone: 'success' | 'error' | 'info' = 'info') => {
     const id = generateId('toast');
     setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
@@ -242,6 +297,131 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
     };
   }, [showToast]);
+
+  // Track whether this device holds the club's locked Master Encryption Key
+  useEffect(() => {
+    const unsub = subscribeClubVaultStatus((status) => {
+      if (!status.loading) {
+        setCloudVaultAuthorized(status.authorized);
+        if (!status.authorized) {
+          initialManifestCheckedRef.current = false;
+        }
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const syncClubVaultNow = useCallback(
+    async (options?: { expectedServerKeyId?: string | null; quiet?: boolean }): Promise<boolean> => {
+      const cur = dataRef.current;
+      if (!cur || isPushingVaultRef.current || isPullingVaultRef.current) return false;
+      isPushingVaultRef.current = true;
+      setCloudVaultSyncing(true);
+      try {
+        const res = await pushClubVaultSnapshot(cur, {
+          expectedServerKeyId: options?.expectedServerKeyId,
+        });
+        if (res.status === 'ok') {
+          lastPushedSigRef.current = computeVaultSig(cur);
+          setCloudVaultLastSyncMillis(res.syncedAtMillis);
+          if (!options?.quiet) {
+            showToast('Saara club data encrypted cloud mein sync ho gaya!', 'success');
+          }
+          return true;
+        }
+        if (res.status === 'too_large' && !options?.quiet) {
+          showToast('Data size limit se bara hai — backup download kar lein.', 'error');
+        }
+        return false;
+      } catch {
+        if (!options?.quiet) {
+          showToast('Cloud sync fail ho gaya — internet check karein.', 'error');
+        }
+        return false;
+      } finally {
+        isPushingVaultRef.current = false;
+        setCloudVaultSyncing(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Live pull from Encrypted Club Cloud Vault whenever a paired device logs in or another Owner updates data
+  useEffect(() => {
+    if (!ready || !cloudVaultAuthorized) return;
+    const myDeviceId = getVaultDeviceId();
+    let active = true;
+
+    const unsub = subscribeClubVaultManifest(
+      async (manifest) => {
+        if (!active) return;
+        const localVer = getLocalVaultVersion();
+        initialManifestCheckedRef.current = true;
+
+        if (!manifest) return;
+        if (manifest.deviceId === myDeviceId && manifest.version <= localVer) return;
+        if (manifest.version <= localVer) return;
+        if (isPullingVaultRef.current || isPushingVaultRef.current) return;
+
+        isPullingVaultRef.current = true;
+        setCloudVaultSyncing(true);
+        try {
+          const pulled = await pullClubVaultSnapshot();
+          if (!active) return;
+          if (pulled.status === 'ok') {
+            skipNextPushRef.current = true;
+            await restoreFullDatabase(pulled.data);
+            applyThemeToDom(pulled.data.settings.theme);
+            lastPushedSigRef.current = computeVaultSig(pulled.data);
+            setCloudVaultLastSyncMillis(pulled.updatedAtMillis);
+            setData(pulled.data);
+            setCurrentUserId((prev) => {
+              if (prev && pulled.data.users.some((u) => u.id === prev)) return prev;
+              const owner = pulled.data.users.find((u) => u.role === 'owner') ?? pulled.data.users[0];
+              return owner?.id ?? null;
+            });
+            showToast(
+              `Club data cloud se sync ho gaya (${pulled.data.sessions.length} sessions)!`,
+              'success'
+            );
+          }
+        } catch {
+          // Keep existing local data intact on transient network failure
+        } finally {
+          isPullingVaultRef.current = false;
+          if (active) setCloudVaultSyncing(false);
+        }
+      },
+      () => {
+        initialManifestCheckedRef.current = true;
+      }
+    );
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [cloudVaultAuthorized, ready, showToast]);
+
+  // Debounced auto-push on real data mutations (strictly paired Owner/Brother devices only)
+  useEffect(() => {
+    if (!ready || !data || !cloudVaultAuthorized) return;
+    if (!initialManifestCheckedRef.current) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+    const sig = computeVaultSig(data);
+    if (sig === lastPushedSigRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const timer = window.setTimeout(() => {
+      if (!cloudVaultAuthorizedRef.current) return;
+      void syncClubVaultNow({ quiet: true });
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [cloudVaultAuthorized, data, ready, syncClubVaultNow]);
 
   // Live timer ticker + immediate recalc on visibilitychange / focus / pageshow
   useEffect(() => {
@@ -1751,6 +1931,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         inspectBackupJson,
         applyBackupRestore,
         resetAllSystemData,
+        syncClubVaultNow,
+        cloudVaultSyncing,
+        cloudVaultLastSyncMillis,
+        cloudVaultAuthorized,
         pendingCount: pendingStats.count,
         pendingTotalPkr: pendingStats.total,
         paidCount: pendingStats.paidCount,

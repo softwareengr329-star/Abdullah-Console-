@@ -374,3 +374,68 @@ export async function encryptBackupJson(plainJson: string, passphrase: string): 
 export async function decryptBackupJson(wrappedText: string, passphrase: string): Promise<string> {
   return decryptStringWithPassphrase('ac-encrypted-backup-v1', wrappedText, passphrase);
 }
+
+export interface E2eeVaultBlob {
+  keyId: string;
+  ek: string;
+  iv: string;
+  ct: string;
+}
+
+export async function encryptVaultPayload(
+  publicJwk: PublicKeyJwk,
+  keyId: string,
+  plainJson: string
+): Promise<E2eeVaultBlob> {
+  const pubKey = await crypto.subtle.importKey(
+    'jwk',
+    toStrictPublicJwk(publicJwk),
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false,
+    ['encrypt']
+  );
+
+  const aesKey = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
+  const rawAes = await crypto.subtle.exportKey('raw', aesKey);
+  const encryptedAes = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pubKey, rawAes);
+
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plainBytes = new TextEncoder().encode(plainJson);
+  const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, plainBytes);
+
+  return {
+    keyId: keyId.slice(0, 32),
+    ek: bytesToBase64(new Uint8Array(encryptedAes)),
+    iv: bytesToBase64(iv),
+    ct: bytesToBase64(new Uint8Array(ctBuf)),
+  };
+}
+
+export async function decryptVaultPayload(blob: E2eeVaultBlob): Promise<string | null> {
+  const stored = readStoredKeypair();
+  if (!stored) return null;
+  if (blob.keyId && stored.keyId !== blob.keyId) {
+    return null;
+  }
+  try {
+    const privKey = await getPrivateCryptoKey(stored);
+    const rawAes = await crypto.subtle.decrypt(
+      { name: 'RSA-OAEP' },
+      privKey,
+      base64ToBytes(blob.ek)
+    );
+    const aesKey = await crypto.subtle.importKey('raw', rawAes, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(blob.iv) },
+      aesKey,
+      base64ToBytes(blob.ct)
+    );
+    return new TextDecoder().decode(plainBuf);
+  } catch {
+    return null;
+  }
+}

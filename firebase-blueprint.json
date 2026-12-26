@@ -266,6 +266,23 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ClubVaultManifest": {
+      "title": "Encrypted Club Vault Manifest",
+      "description": "Zero-knowledge encrypted metadata pointer for the full club database snapshot synced across paired Owner devices.",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "version": { "type": "number" },
+        "deviceId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "ek": { "type": "string", "minLength": 100, "maxLength": 800 },
+        "iv": { "type": "string", "minLength": 12, "maxLength": 32 },
+        "chunkCount": { "type": "number" },
+        "totalBytes": { "type": "number" },
+        "updatedAtMillis": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyId", "version", "deviceId", "ek", "iv", "chunkCount", "totalBytes", "updatedAtMillis", "updatedAt"]
     }
   },
   "firestore": {
@@ -284,6 +301,10 @@
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/BookingRecord" },
       "description": "Customer bookings and pre-bookings created via the fixed booking QR link."
+    },
+    "/clubVault/{docId}": {
+      "schema": { "$ref": "#/entities/ClubVaultManifest" },
+      "description": "Zero-knowledge encrypted full club database manifest and chunk_0..chunk_19 ciphertext blobs. Never listable."
     }
   }
 }

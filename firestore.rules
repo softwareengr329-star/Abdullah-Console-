@@ -370,6 +370,67 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- Zero-Knowledge Encrypted Club Cloud Vault ----------
+    function isValidVaultManifest(data) {
+      return data.keys().hasAll([
+          'keyId', 'version', 'deviceId', 'ek', 'iv',
+          'chunkCount', 'totalBytes', 'updatedAtMillis', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'keyId', 'version', 'deviceId', 'ek', 'iv',
+          'chunkCount', 'totalBytes', 'updatedAtMillis', 'updatedAt'
+        ])
+        && data.keyId is string && data.keyId.size() >= 4 && data.keyId.size() <= 32
+        && data.version is int && data.version >= 1 && data.version <= 100000000
+        && data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 64
+        && data.ek is string && data.ek.size() >= 100 && data.ek.size() <= 800
+        && data.iv is string && data.iv.size() >= 12 && data.iv.size() <= 32
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 20
+        && data.totalBytes is int && data.totalBytes >= 16 && data.totalBytes <= 14000000
+        && isValidTimestampMillis(data.updatedAtMillis)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaultChunk(data) {
+      return data.keys().hasAll(['index', 'keyId', 'version', 'data', 'updatedAt'])
+        && data.keys().hasOnly(['index', 'keyId', 'version', 'data', 'updatedAt'])
+        && data.index is int && data.index >= 0 && data.index <= 19
+        && data.keyId is string && data.keyId.size() >= 4 && data.keyId.size() <= 32
+        && data.version is int && data.version >= 1 && data.version <= 100000000
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 750000
+        && data.updatedAt is timestamp;
+    }
+
+    // Encrypted full club state (manifest + chunk_0..chunk_19). Zero plaintext; never listable.
+    match /clubVault/{docId} {
+      allow list: if false;
+      allow get: if docId == 'manifest' || docId.matches('^chunk_([0-9]|1[0-9])$');
+
+      allow create: if (
+          docId == 'manifest'
+          && isValidVaultManifest(incoming())
+          && incoming().updatedAt == request.time
+        ) || (
+          docId.matches('^chunk_([0-9]|1[0-9])$')
+          && isValidVaultChunk(incoming())
+          && incoming().updatedAt == request.time
+        );
+
+      allow update: if (
+          docId == 'manifest'
+          && isValidVaultManifest(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().version > existing().version
+        ) || (
+          docId.matches('^chunk_([0-9]|1[0-9])$')
+          && isValidVaultChunk(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().version >= existing().version
+        );
+
+      allow delete: if false;
+    }
+
     // Minimal connection check doc (read denied safely without throwing offline)
     match /test/connection {
       allow get: if false;

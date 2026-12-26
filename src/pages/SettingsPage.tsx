@@ -69,6 +69,9 @@ export const SettingsPage: React.FC = () => {
     inspectBackupJson,
     applyBackupRestore,
     resetAllSystemData,
+    syncClubVaultNow,
+    cloudVaultSyncing,
+    cloudVaultLastSyncMillis,
     showToast,
   } = useApp();
 
@@ -828,10 +831,31 @@ export const SettingsPage: React.FC = () => {
                       {vaultStatus.serverKeyId ? ` · Club Master: ${vaultStatus.serverKeyId}` : ''}
                     </p>
                   )}
+                  {vaultStatus.authorized && (
+                    <p className="text-emerald-700/90 dark:text-emerald-300/90">
+                      Cloud Sync:{' '}
+                      {cloudVaultSyncing
+                        ? 'Syncing...'
+                        : cloudVaultLastSyncMillis
+                          ? `Synced ${formatDateTime(cloudVaultLastSyncMillis)}`
+                          : 'Ready to sync'}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
+              {vaultStatus.authorized && (
+                <button
+                  type="button"
+                  disabled={cloudVaultSyncing}
+                  onClick={() => void syncClubVaultNow()}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  <RotateCcw className={`w-4 h-4 ${cloudVaultSyncing ? 'animate-spin' : ''}`} />
+                  {cloudVaultSyncing ? 'Syncing...' : 'Sync Now'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -886,7 +910,8 @@ export const SettingsPage: React.FC = () => {
             await syncClubLiveStatus(data.settings, data.stations, data.sessions, {
               forcePublishKey: true,
             });
-            showToast(`Club Master Key lock ho gayi (${kp.keyId})! Ab Export Key se bhai ke phone mein share karein.`, 'success');
+            await syncClubVaultNow({ expectedServerKeyId: kp.keyId, quiet: true });
+            showToast(`Club Master Key lock & encrypted cloud sync ho gaya (${kp.keyId})!`, 'success');
           } catch {
             showToast('Key lock nahi ho saki — internet check karein.', 'error');
           }
