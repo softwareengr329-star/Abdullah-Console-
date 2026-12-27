@@ -160,7 +160,7 @@ const DEFAULT_META: Omit<ClubLiveStatusDoc, 'updatedAt'> = {
   closeHour: DEFAULT_CLOSE_HOUR,
 };
 
-const LAST_BOOKING_STORAGE_KEY = 'ac_last_booking_id';
+const LAST_BOOKING_STORAGE_KEY = 'ac_last_booking_id_v2';
 
 export const CustomerBookingPage: React.FC = () => {
   const [lang, setLang] = useState<Lang>(() => {

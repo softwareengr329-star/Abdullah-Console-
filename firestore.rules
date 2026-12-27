@@ -289,16 +289,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public zero-PII club live status (single doc: liveStatus; permanently locked once integrated)
+    // Public zero-PII club live status (single doc: liveStatusV2; permanently locked once integrated)
     match /clubMeta/{docId} {
       allow list: if false;
-      allow get: if docId == 'liveStatus';
+      allow get: if docId == 'liveStatusV2';
 
-      allow create: if docId == 'liveStatus'
+      allow create: if docId == 'liveStatusV2'
         && isValidClubLiveStatus(incoming())
         && incoming().updatedAt == request.time;
 
-      allow update: if docId == 'liveStatus'
+      allow update: if docId == 'liveStatusV2'
         && isValidClubLiveStatus(incoming())
         && incoming().updatedAt == request.time
         && (
@@ -315,7 +315,7 @@ service cloud.firestore {
     }
 
     // Public zero-PII 30-min time slot locks for atomic first-come, first-served booking
-    match /bookingSlots/{slotKey} {
+    match /bookingSlotsV2/{slotKey} {
       allow get: if isValidSlotKey(slotKey);
       allow list: if isValidDateKey(resource.data.dateKey);
 
@@ -342,7 +342,7 @@ service cloud.firestore {
     }
 
     // Customer Bookings & Pre-Bookings (mandatory encrypted PII envelope)
-    match /bookings/{bookingId} {
+    match /bookingsV2/{bookingId} {
       allow get: if isValidId(bookingId);
       allow list: if isValidDateKey(resource.data.dateKey)
         && resource.data.stationId in ['station-1', 'station-2'];

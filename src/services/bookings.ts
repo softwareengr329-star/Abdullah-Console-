@@ -81,9 +81,9 @@ export interface BookingRecordDoc {
 }
 
 const CLUB_META_COLLECTION = 'clubMeta';
-const LIVE_STATUS_ID = 'liveStatus';
-const SLOTS_COLLECTION = 'bookingSlots';
-const BOOKINGS_COLLECTION = 'bookings';
+const LIVE_STATUS_ID = 'liveStatusV2';
+const SLOTS_COLLECTION = 'bookingSlotsV2';
+const BOOKINGS_COLLECTION = 'bookingsV2';
 
 export const DEFAULT_OPEN_HOUR = 10; // 10:00 AM
 export const DEFAULT_CLOSE_HOUR = 24; // 12:00 AM (Midnight)

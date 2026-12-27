@@ -296,13 +296,13 @@
     },
     "/clubMeta/{docId}": {
       "schema": { "$ref": "#/entities/ClubLiveStatus" },
-      "description": "Single public liveStatus document containing zero-PII station availability and pricing."
+      "description": "Single public liveStatusV2 document containing zero-PII station availability and pricing."
     },
-    "/bookingSlots/{slotKey}": {
+    "/bookingSlotsV2/{slotKey}": {
       "schema": { "$ref": "#/entities/BookingSlotLock" },
       "description": "Zero-PII 30-minute time slot locks for atomic first-come, first-served booking."
     },
-    "/bookings/{bookingId}": {
+    "/bookingsV2/{bookingId}": {
       "schema": { "$ref": "#/entities/BookingRecord" },
       "description": "Customer bookings and pre-bookings created via the fixed booking QR link."
     },

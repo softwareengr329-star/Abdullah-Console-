@@ -73,7 +73,7 @@ export async function testFirestoreConnection(): Promise<void> {
     return;
   }
   try {
-    await getDocFromServer(doc(db, 'clubMeta', 'liveStatus'));
+    await getDocFromServer(doc(db, 'clubMeta', 'liveStatusV2'));
   } catch {
     // Transient offline/network errors are handled silently so the app stays usable offline
   }
