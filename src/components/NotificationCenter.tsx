@@ -16,8 +16,6 @@ import { useApp } from '../hooks/useAppState';
 import {
   formatLocalDateKeyFromDate,
   formatSlotRange,
-  subscribeUpcomingBookings,
-  type BookingRecordDoc,
 } from '../services/bookings';
 import type { AppPage } from '../types';
 import { deriveSessionMetrics, formatCurrency } from '../utils/billing';
@@ -26,9 +24,11 @@ import {
   getNotificationPermission,
   isNotificationSupported,
   loadReminderPrefs,
-  playReminderChime,
+  playBellRing,
+  registerPeriodicBackgroundSync,
   requestNotificationPermission,
   sendLocalNotification,
+  testBellAndNotification,
   type ReminderPreferences,
 } from '../utils/notifications';
 
@@ -49,6 +49,7 @@ export const NotificationCenter: React.FC = () => {
     data,
     currentUser,
     nowMillis,
+    upcomingBookings: bookings,
     pendingCount,
     pendingTotalPkr,
     setActivePage,
@@ -59,15 +60,12 @@ export const NotificationCenter: React.FC = () => {
   const isOwner = currentUser?.role === 'owner';
 
   const [open, setOpen] = useState(false);
-  const [bookings, setBookings] = useState<BookingRecordDoc[]>([]);
   const [prefs, setPrefs] = useState<ReminderPreferences>(() => loadReminderPrefs());
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(() =>
     getNotificationPermission()
   );
 
-  const initialBookingsLoadedRef = useRef(false);
-  const seenBookingIdsRef = useRef<Set<string>>(new Set());
   const alertedUpcomingIdsRef = useRef<Set<string>>(new Set());
   const alertedOverdueIdsRef = useRef<Set<string>>(new Set());
   const alertedGallaDateRef = useRef<string>('');
@@ -83,50 +81,6 @@ export const NotificationCenter: React.FC = () => {
     return () => window.removeEventListener('ac-reminder-prefs-changed', onChange);
   }, []);
 
-  // Subscribe to live upcoming online bookings for real-time staff/owner reminders
-  useEffect(() => {
-    const todayKey = formatLocalDateKeyFromDate(new Date());
-    const unsub = subscribeUpcomingBookings(
-      todayKey,
-      (list) => {
-        const confirmed = list.filter((b) => b.status === 'confirmed');
-        setBookings(confirmed);
-
-        if (!initialBookingsLoadedRef.current) {
-          confirmed.forEach((b) => seenBookingIdsRef.current.add(b.id));
-          initialBookingsLoadedRef.current = true;
-          return;
-        }
-
-        if (!prefs.bookingAlerts) {
-          confirmed.forEach((b) => seenBookingIdsRef.current.add(b.id));
-          return;
-        }
-
-        for (const b of confirmed) {
-          if (!seenBookingIdsRef.current.has(b.id)) {
-            seenBookingIdsRef.current.add(b.id);
-            const who = b.lockedForThisDevice ? 'Encrypted Customer' : b.customerName;
-            const range = formatSlotRange(b.startMinutes, b.endMinutes);
-            playReminderChime('booking');
-            showToast(`Nayi Booking: ${b.stationName} · ${range} (${who})`, 'success');
-            if (data.settings.notificationsEnabled) {
-              sendLocalNotification(
-                `Nayi Booking — ${b.stationName}`,
-                `${who} ne ${range} (${b.dateKey}) slot book kiya hai.`,
-                `new-booking-${b.id}`
-              );
-            }
-          }
-        }
-      },
-      () => {
-        // Offline / network errors handled silently
-      }
-    );
-    return () => unsub();
-  }, [data.settings.notificationsEnabled, prefs.bookingAlerts, showToast]);
-
   // Fire proactive 15-min upcoming booking, overdue booking, and 9 PM Galla reminders
   useEffect(() => {
     if (prefs.bookingAlerts) {
@@ -141,13 +95,14 @@ export const NotificationCenter: React.FC = () => {
         if (diffMs > 0 && diffMs <= 15 * 60 * 1000 && !alertedUpcomingIdsRef.current.has(b.id)) {
           alertedUpcomingIdsRef.current.add(b.id);
           const minsLeft = Math.max(1, Math.ceil(diffMs / 60_000));
-          playReminderChime('booking');
+          playBellRing('booking');
           showToast(`${b.stationName} booking ${minsLeft} min mein shuru (${who})`, 'info');
           if (data.settings.notificationsEnabled) {
-            sendLocalNotification(
-              `${b.stationName} — Booking ${minsLeft}m mein`,
+            void sendLocalNotification(
+              `${b.stationName} — Booking ${minsLeft}m mein 🔔`,
               `${who} ka slot ${range} par shuru hoga.`,
-              `upcoming-booking-${b.id}`
+              `upcoming-booking-${b.id}`,
+              'bookings'
             );
           }
         }
@@ -155,12 +110,14 @@ export const NotificationCenter: React.FC = () => {
         // Booking time started (0 to 30 min overdue)
         if (diffMs <= 0 && diffMs >= -30 * 60 * 1000 && !alertedOverdueIdsRef.current.has(b.id)) {
           alertedOverdueIdsRef.current.add(b.id);
+          playBellRing('booking');
           showToast(`${b.stationName} booking ka time ho gaya hai (${who})`, 'info');
           if (data.settings.notificationsEnabled) {
-            sendLocalNotification(
-              `${b.stationName} — Booking Start Time`,
+            void sendLocalNotification(
+              `${b.stationName} — Booking Start Time 🔔`,
               `${who} ka booked time (${range}) shuru ho chuka hai.`,
-              `overdue-booking-${b.id}`
+              `overdue-booking-${b.id}`,
+              'bookings'
             );
           }
         }
@@ -179,10 +136,11 @@ export const NotificationCenter: React.FC = () => {
       if (isEvening && !hasClosingToday && hasPaidToday && alertedGallaDateRef.current !== todayKey) {
         alertedGallaDateRef.current = todayKey;
         if (data.settings.notificationsEnabled) {
-          sendLocalNotification(
+          void sendLocalNotification(
             'Daily Closing (Galla) Reminder',
             'Raat ke 9 baj gaye hain — aaj ka Galla close aur save karna na bhoolein.',
-            `galla-${todayKey}`
+            `galla-${todayKey}`,
+            'dashboard'
           );
         }
       }
@@ -329,7 +287,9 @@ export const NotificationCenter: React.FC = () => {
     setPerm(result);
     if (result === 'granted') {
       await updateClubSettings({ notificationsEnabled: true });
-      showToast('Phone / browser reminders on ho gaye!', 'success');
+      void registerPeriodicBackgroundSync();
+      void testBellAndNotification();
+      showToast('Phone / background bell notifications ON ho gayi!', 'success');
     } else if (result === 'denied') {
       showToast('Browser ne notifications block ki hui hain — settings se allow karein.', 'error');
     }
@@ -380,6 +340,16 @@ export const NotificationCenter: React.FC = () => {
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void testBellAndNotification();
+                    showToast('Test Bell 🔔 baj gayi!', 'info');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 whitespace-nowrap"
+                >
+                  Test 🔔
+                </button>
                 {reminders.length > 0 && (
                   <button
                     type="button"

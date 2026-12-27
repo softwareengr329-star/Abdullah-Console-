@@ -40,12 +40,27 @@ import {
   getSessionRemaining,
 } from '../utils/billing';
 import { generateId } from '../utils/id';
-import { loadReminderPrefs, playReminderChime, sendLocalNotification } from '../utils/notifications';
+import {
+  loadReminderPrefs,
+  markSwBookingsSeen,
+  playBellRing,
+  registerPeriodicBackgroundSync,
+  sendLocalNotification,
+  syncSwAlertConfig,
+  syncSwSessionTimers,
+  triggerSwAlertSweepNow,
+  unlockNotificationAudio,
+  type ReminderPreferences,
+} from '../utils/notifications';
 import { generateSaltHex, hashPinWithSalt, verifyPin } from '../utils/security';
 import {
+  formatLocalDateKeyFromDate,
+  formatSlotRange,
   getStationLivePayload,
   subscribeClubVaultStatus,
+  subscribeUpcomingBookings,
   syncClubLiveStatus,
+  type BookingRecordDoc,
 } from '../services/bookings';
 import {
   getLocalVaultLastSyncMillis,
@@ -177,7 +192,8 @@ export interface AppContextValue {
   cloudVaultLastSyncMillis: number | null;
   cloudVaultAuthorized: boolean;
 
-  // Convenience derived stats
+  // Convenience derived stats & live bookings
+  upcomingBookings: BookingRecordDoc[];
   pendingCount: number;
   pendingTotalPkr: number;
   paidCount: number;
@@ -209,14 +225,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [nowMillis, setNowMillis] = useState<number>(() => Date.now());
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [isLocked, setIsLocked] = useState(true);
-  const [activePage, setActivePage] = useState<AppPage>('dashboard');
+  const [activePage, setActivePage] = useState<AppPage>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get('page');
+      if (p === 'bookings' || p === 'dashboard' || p === 'settings') return p;
+    } catch {
+      // Ignore
+    }
+    return 'dashboard';
+  });
   const [recoveredSessionsCount, setRecoveredSessionsCount] = useState(0);
   const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [upcomingBookings, setUpcomingBookings] = useState<BookingRecordDoc[]>([]);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() => loadReminderPrefs());
 
   const hiddenAtRef = useRef<number | null>(null);
   const dataRef = useRef<HydratedData | null>(null);
   const currentUserRef = useRef<UserAccount | null>(null);
+  const initialBookingsLoadedRef = useRef(false);
+  const seenBookingIdsRef = useRef<Set<string>>(new Set());
 
   dataRef.current = data;
 
@@ -228,6 +256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Encrypted Club Cloud Vault sync state (strictly paired Owner/Brother devices only)
   const [cloudVaultAuthorized, setCloudVaultAuthorized] = useState(false);
+  const [cloudVaultServerKeyId, setCloudVaultServerKeyId] = useState<string | null>(null);
   const [cloudVaultSyncing, setCloudVaultSyncing] = useState(false);
   const [cloudVaultLastSyncMillis, setCloudVaultLastSyncMillis] = useState<number | null>(() =>
     getLocalVaultLastSyncMillis()
@@ -303,6 +332,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsub = subscribeClubVaultStatus((status) => {
       if (!status.loading) {
         setCloudVaultAuthorized(status.authorized);
+        setCloudVaultServerKeyId(status.serverKeyId);
         if (!status.authorized) {
           initialManifestCheckedRef.current = false;
         }
@@ -310,6 +340,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     return () => unsub();
   }, []);
+
+  // Unlock Web Audio on user interaction + handle Service Worker notification click / bell messages
+  useEffect(() => {
+    unlockNotificationAudio();
+
+    const onPrefsChanged = (e: Event) => {
+      const detail = (e as CustomEvent<ReminderPreferences>).detail;
+      setReminderPrefs(detail ?? loadReminderPrefs());
+    };
+    window.addEventListener('ac-reminder-prefs-changed', onPrefsChanged);
+
+    const onSwMessage = (e: MessageEvent) => {
+      const msg = e.data as { type?: string; page?: AppPage; tone?: 'session-done' | 'session-10m' | 'booking' } | undefined;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'NAVIGATE_PAGE' && msg.page) {
+        setActivePage(msg.page);
+      } else if (msg.type === 'PLAY_BELL' && msg.tone) {
+        playBellRing(msg.tone);
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      window.removeEventListener('ac-reminder-prefs-changed', onPrefsChanged);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, []);
+
+  // Keep Service Worker background notification config & periodic sync up to date
+  useEffect(() => {
+    if (!ready || !data) return;
+    syncSwAlertConfig({
+      ownerAlertsActive: true,
+      notificationsEnabled: data.settings.notificationsEnabled,
+      sessionAlerts: reminderPrefs.sessionAlerts,
+      bookingAlerts: reminderPrefs.bookingAlerts,
+      authorizedKeyId: cloudVaultAuthorized ? cloudVaultServerKeyId : null,
+    });
+    if (data.settings.notificationsEnabled) {
+      void registerPeriodicBackgroundSync();
+    }
+  }, [
+    cloudVaultAuthorized,
+    cloudVaultServerKeyId,
+    data,
+    data?.settings.notificationsEnabled,
+    ready,
+    reminderPrefs.bookingAlerts,
+    reminderPrefs.sessionAlerts,
+  ]);
+
+  // Sync running session target timers to Service Worker so alerts fire even when minimized/backgrounded
+  useEffect(() => {
+    if (!ready || !data) return;
+    syncSwSessionTimers(data.sessions);
+  }, [data, data?.sessions, ready]);
+
+  // Persistent live online booking watcher (works even on PIN Lock Screen!)
+  useEffect(() => {
+    if (!ready) return;
+    const todayKey = formatLocalDateKeyFromDate(new Date());
+    const unsub = subscribeUpcomingBookings(
+      todayKey,
+      (list) => {
+        const confirmed = list.filter((b) => b.status === 'confirmed');
+        setUpcomingBookings(confirmed);
+        markSwBookingsSeen(confirmed.map((b) => b.id));
+
+        if (!initialBookingsLoadedRef.current) {
+          confirmed.forEach((b) => seenBookingIdsRef.current.add(b.id));
+          initialBookingsLoadedRef.current = true;
+          return;
+        }
+
+        if (!reminderPrefs.bookingAlerts) {
+          confirmed.forEach((b) => seenBookingIdsRef.current.add(b.id));
+          return;
+        }
+
+        for (const b of confirmed) {
+          if (!seenBookingIdsRef.current.has(b.id)) {
+            seenBookingIdsRef.current.add(b.id);
+            const who = b.lockedForThisDevice ? 'Encrypted Customer' : b.customerName;
+            const range = formatSlotRange(b.startMinutes, b.endMinutes);
+            playBellRing('booking');
+            showToast(`Nayi Booking: ${b.stationName} · ${range} (${who})`, 'success');
+            if (dataRef.current?.settings.notificationsEnabled) {
+              void sendLocalNotification(
+                `Nayi Online Booking! 🔔 — ${b.stationName}`,
+                `${who} ne ${range} (${b.dateKey}) slot book kiya hai.`,
+                `new-booking-${b.id}`,
+                'bookings'
+              );
+            }
+          }
+        }
+      },
+      () => {
+        // Offline / network errors handled silently
+      }
+    );
+    return () => unsub();
+  }, [ready, reminderPrefs.bookingAlerts, showToast]);
 
   const syncClubVaultNow = useCallback(
     async (options?: { expectedServerKeyId?: string | null; quiet?: boolean }): Promise<boolean> => {
@@ -466,6 +604,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setNowMillis(Date.now());
         checkAutoLockOnResume();
+        triggerSwAlertSweepNow();
       }
     };
 
@@ -493,11 +632,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Target time & 10-minute remaining local browser notifications (graceful, runs once per session)
+  // Target time & 10-minute remaining local browser + SW notifications (graceful, runs even when locked)
   useEffect(() => {
     if (!data) return;
-    const sessionAlertsOn = loadReminderPrefs().sessionAlerts;
-    if (!sessionAlertsOn) return;
+    if (!reminderPrefs.sessionAlerts) return;
     for (const sess of data.sessions) {
       if (sess.status !== 'running') continue;
       const metrics = deriveSessionMetrics(sess, nowMillis);
@@ -519,14 +657,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev
         );
         putItem('sessions', updated).catch(() => {});
-        playReminderChime('warning');
+        playBellRing('session-10m');
         const minsLeft = Math.max(1, Math.ceil(metrics.remainingSeconds / 60));
         showToast(`${sess.stationNameSnapshot}: ~${minsLeft} min left — remind next customer!`, 'info');
         if (data.settings.notificationsEnabled) {
-          sendLocalNotification(
-            `${sess.stationNameSnapshot} — ${minsLeft}m Left`,
-            `${sess.customerNameSnapshot}'s session is ending soon.`,
-            `sess-10m-${sess.id}`
+          void sendLocalNotification(
+            `${sess.stationNameSnapshot} — ${minsLeft}m Baqi 🔔`,
+            `${sess.customerNameSnapshot} ka session ${minsLeft} min mein poora hone wala hai.`,
+            `sess-10m-${sess.id}`,
+            'dashboard'
           );
         }
       }
@@ -542,18 +681,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : prev
         );
         putItem('sessions', updated).catch(() => {});
-        playReminderChime('warning');
-        showToast(`${sess.stationNameSnapshot}: ${sess.customerNameSnapshot} ka time poora ho gaya!`, 'info');
+        playBellRing('session-done');
+        showToast(`${sess.stationNameSnapshot}: ${sess.customerNameSnapshot} ka time poora ho gaya! 🔔`, 'info');
         if (data.settings.notificationsEnabled) {
-          sendLocalNotification(
-            `${sess.stationNameSnapshot} Time Completed`,
-            `${sess.customerNameSnapshot} reached ${sess.targetMinutes} minutes.`,
-            `sess-done-${sess.id}`
+          void sendLocalNotification(
+            `Time Poora Ho Gaya 🔔 — ${sess.stationNameSnapshot}`,
+            `${sess.customerNameSnapshot} ka ${sess.targetMinutes} min session complete ho chuka hai.`,
+            `sess-done-${sess.id}`,
+            'dashboard'
           );
         }
       }
     }
-  }, [data, nowMillis, showToast]);
+  }, [data, nowMillis, reminderPrefs.sessionAlerts, showToast]);
 
   const makeAuditEntry = useCallback(
     (
@@ -1935,6 +2075,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cloudVaultSyncing,
         cloudVaultLastSyncMillis,
         cloudVaultAuthorized,
+        upcomingBookings,
         pendingCount: pendingStats.count,
         pendingTotalPkr: pendingStats.total,
         paidCount: pendingStats.paidCount,

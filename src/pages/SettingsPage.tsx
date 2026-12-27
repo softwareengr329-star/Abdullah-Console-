@@ -27,8 +27,10 @@ import {
   getNotificationPermission,
   isNotificationSupported,
   loadReminderPrefs,
+  registerPeriodicBackgroundSync,
   requestNotificationPermission,
   saveReminderPrefs,
+  testBellAndNotification,
   type ReminderPreferences,
 } from '../utils/notifications';
 import {
@@ -210,13 +212,17 @@ export const SettingsPage: React.FC = () => {
     const perm = getNotificationPermission();
     if (perm === 'granted') {
       await updateClubSettings({ notificationsEnabled: true });
-      showToast('Timer alerts enabled.', 'success');
+      void registerPeriodicBackgroundSync();
+      void testBellAndNotification();
+      showToast('Background Bell & Time Alerts ON ho gaye!', 'success');
       return;
     }
     const result = await requestNotificationPermission();
     if (result === 'granted') {
       await updateClubSettings({ notificationsEnabled: true });
-      showToast('Timer alerts enabled.', 'success');
+      void registerPeriodicBackgroundSync();
+      void testBellAndNotification();
+      showToast('Background Bell & Time Alerts ON ho gaye!', 'success');
     } else {
       showToast('Notification permission was not granted.', 'error');
     }
@@ -400,27 +406,44 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">
-                Target Time Alerts
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Notify when a session reaches its target duration
-              </p>
+          <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-white">
+                  Bell &amp; Background Alerts 🔔
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Time poora hone aur nayi online booking par notification bell baje gi (app minimize/lock mein bhi)
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void testBellAndNotification();
+                    showToast('Test Bell 🔔 baj gayi!', 'info');
+                  }}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 text-blue-700 dark:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  Test Bell 🔔
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleNotifications}
+                  className={`min-h-[42px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    data.settings.notificationsEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  {data.settings.notificationsEnabled ? 'Enabled' : 'Enable'}
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={handleToggleNotifications}
-              className={`min-h-[42px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                data.settings.notificationsEnabled
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <Bell className="w-3.5 h-3.5" />
-              {data.settings.notificationsEnabled ? 'Enabled' : 'Enable'}
-            </button>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Closed-app alerts ke liye phone par <strong>Install App (Home Screen)</strong> aur Notification permission Allow rakhein.
+            </p>
           </div>
 
           <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] space-y-2">
